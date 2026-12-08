@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% set f = form or {} %}
+{% macro val(name, current) -%}{{ f.get(name, '') if form else (current if current is not none else '') }}{%- endmacro %}
+{% block title %}{{ 'Add a route' if is_new else route.name }}{% endblock %}
+{% block heading %}{{ 'Add a route' if is_new else route.name }}{% endblock %}
+{% block lede %}Leave origin and destination blank and they are read from a name like “Kadampukur-Joka”.{% endblock %}
+{% block actions %}<a class="btn btn-quiet" href="{{ url_for('fleet.routes') }}">Back to routes</a>{% endblock %}
+{% block content %}
+<form method="post" class="panel form-panel" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="panel-body">
+    <div class="fields">
+      <div class="field wide"><label for="name">Route name</label><input class="input" id="name" name="name" value="{{ val('name', route.name) }}" required autocomplete="off"></div>
+      <div class="field"><label for="code">Route code</label><input class="input" id="code" name="code" value="{{ val('code', route.code) }}" placeholder="R001" autocomplete="off"></div>
+      <div class="field"><label for="shift">Shift</label>
+        <select class="input" id="shift" name="shift">
+          <option value="">Not set</option>
+          {% set cur = f.get('shift') if form else route.shift %}
+          {% for s in route.SHIFTS %}<option value="{{ s }}" {{ 'selected' if cur == s }}>{{ s }}</option>{% endfor %}
+        </select></div>
+      <div class="field"><label for="origin">Origin</label><input class="input" id="origin" name="origin" value="{{ val('origin', route.origin) }}"></div>
+      <div class="field"><label for="destination">Destination</label><input class="input" id="destination" name="destination" value="{{ val('destination', route.destination) }}"></div>
+      <div class="field"><label for="distance_km">Distance in km</label><input class="input" id="distance_km" name="distance_km" inputmode="decimal" value="{{ val('distance_km', route.distance_km) }}"></div>
+      <div class="field field-end"><label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if (f.get('active') if form else route.active) }}> Active route</label></div>
+    </div>
+  </div>
+  <div class="panel-foot">
+    {% if not is_new and current_user.is_admin %}
+    <button class="btn btn-danger start" type="submit" form="delete-route">Delete route</button>
+    {% endif %}
+    <a class="btn btn-quiet" href="{{ url_for('fleet.routes') }}">Cancel</a>
+    <button class="btn btn-primary" type="submit">{{ 'Add route' if is_new else 'Save changes' }}</button>
+  </div>
+</form>
+{% if not is_new and current_user.is_admin %}
+<form id="delete-route" method="post" action="{{ url_for('fleet.route_delete', route_id=route.id) }}" data-confirm="Delete route {{ route.name }}? Trips keep their route name.">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+</form>
+{% endif %}
+{% endblock %}

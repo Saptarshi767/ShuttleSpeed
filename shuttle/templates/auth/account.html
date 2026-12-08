@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Your account{% endblock %}
+{% block heading %}Your account{% endblock %}
+{% block lede %}{{ user.ROLES.get(user.role) }}{% if user.last_login_at %}. Last signed in {{ user.last_login_at.strftime('%d %b %Y, %H:%M') }} UTC{% endif %}.{% endblock %}
+{% block content %}
+<form method="post" class="panel form-panel" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="panel-body">
+    <fieldset class="fields">
+      <legend class="section-title">Sign-in details</legend>
+      <div class="field wide"><label for="name">Full name</label><input class="input" id="name" name="name" value="{{ user.name }}" required autocomplete="name"></div>
+      <div class="field"><label for="email">Email address</label><input class="input" id="email" name="email" type="email" value="{{ user.email or '' }}" autocomplete="email"></div>
+      <div class="field"><label for="phone">Phone number</label><input class="input" id="phone" name="phone" type="tel" value="{{ user.phone or '' }}" autocomplete="tel"></div>
+    </fieldset>
+    <fieldset class="fields fieldset-gap">
+      <legend class="section-title">Change password</legend>
+      <div class="field"><label for="password">New password</label><input class="input" id="password" name="password" type="password" autocomplete="new-password" aria-describedby="np-hint"><div class="hint" id="np-hint">Leave blank to keep the current one.</div></div>
+      <div class="field"><label for="confirm">Confirm new password</label><input class="input" id="confirm" name="confirm" type="password" autocomplete="new-password"></div>
+    </fieldset>
+    <div class="fields fieldset-gap">
+      <div class="field wide"><label for="current_password">Current password</label><input class="input" id="current_password" name="current_password" type="password" autocomplete="current-password" required aria-describedby="cp-hint"><div class="hint" id="cp-hint">Needed to save any change on this page.</div></div>
+    </div>
+  </div>
+  <div class="panel-foot"><button class="btn btn-primary" type="submit">Save changes</button></div>
+</form>
+{% endblock %}

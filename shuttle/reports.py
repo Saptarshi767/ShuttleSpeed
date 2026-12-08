@@ -1,0 +1,374 @@
+"""Period calculations (vehicle x day payouts) and Excel export."""
+from __future__ import annotations
+
+import io
+from collections import defaultdict
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+
+import openpyxl
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+from sqlalchemy import func
+
+from . import billing
+from .extensions import db
+from .models import Trip, Vehicle, billable_statuses, get_rules, get_settings
+
+
+@dataclass
+class DayCalc:
+    vehicle: str
+    day: date
+    trips: list[Trip]
+    result: billing.DayResult
+    passengers: int
+    revenue: float
+
+    @property
+    def total(self) -> float:
+        return self.result.total
+
+
+@dataclass
+class VehicleSummary:
+    number: str
+    vehicle: Vehicle | None
+    days: dict[date, DayCalc] = field(default_factory=dict)
+    trips: int = 0
+    passengers: int = 0
+    fixed: float = 0.0
+    capacity: float = 0.0
+    revenue: float = 0.0
+    fixed_days: int = 0
+
+    @property
+    def total(self) -> float:
+        return round(self.fixed + self.capacity, 2)
+
+    @property
+    def margin(self) -> float:
+        return round(self.revenue - self.total, 2)
+
+
+@dataclass
+class Bucket:
+    key: object
+    trips: int = 0
+    passengers: int = 0
+    fixed: float = 0.0
+    capacity: float = 0.0
+    revenue: float = 0.0
+    vehicles: set = field(default_factory=set)
+
+    @property
+    def total(self) -> float:
+        return round(self.fixed + self.capacity, 2)
+
+
+@dataclass
+class Period:
+    start: date
+    end: date
+    rules: billing.Rules
+    days: dict[tuple[str, date], DayCalc] = field(default_factory=dict)
+    vehicles: list[VehicleSummary] = field(default_factory=list)
+    dates: list[Bucket] = field(default_factory=list)
+    routes: list[Bucket] = field(default_factory=list)
+    lines: dict[int, billing.TripLine] = field(default_factory=dict)
+    totals: Bucket = field(default_factory=lambda: Bucket("total"))
+    non_billable: int = 0
+    excluded: int = 0
+    has_revenue: bool = False
+
+    @property
+    def date_list(self) -> list[date]:
+        return [self.start + timedelta(days=i) for i in range((self.end - self.start).days + 1)]
+
+    @property
+    def margin(self) -> float:
+        return round(self.totals.revenue - self.totals.total, 2)
+
+    @property
+    def fixed_share(self) -> float:
+        return round(100 * self.totals.fixed / self.totals.total, 1) if self.totals.total else 0.0
+
+
+def data_bounds() -> tuple[date | None, date | None]:
+    return db.session.query(func.min(Trip.trip_date), func.max(Trip.trip_date)).one()
+
+
+def resolve_range(args) -> tuple[date, date]:
+    def parse(value):
+        try:
+            return datetime.strptime(value, "%Y-%m-%d").date() if value else None
+        except ValueError:
+            return None
+
+    start, end = parse(args.get("from")), parse(args.get("to"))
+    if start and end:
+        return (start, end) if start <= end else (end, start)
+    low, high = data_bounds()
+    if end is None:
+        end = high or date.today()
+    if start is None:
+        start = max(low or end, end - timedelta(days=6))
+    if start > end:
+        start = end
+    return start, end
+
+
+def trip_input(trip: Trip) -> billing.TripInput:
+    return billing.TripInput(
+        key=trip.id, start=trip.trip_time, passengers=trip.seats_booked or 0,
+        paid_passengers=trip.paid_passengers, seats=trip.seat_capacity,
+        excluded=trip.excluded, remark=trip.remark,
+    )
+
+
+def build_period(start: date, end: date, vehicle_query: str | None = None,
+                 payment_status: str | None = None) -> Period:
+    settings = get_settings()
+    rules = get_rules(settings)
+    statuses = billable_statuses(settings)
+    period = Period(start=start, end=end, rules=rules)
+
+    vehicles = {v.number: v for v in Vehicle.query.all()}
+    trips = (Trip.query.filter(Trip.trip_date >= start, Trip.trip_date <= end)
+             .order_by(Trip.vehicle_number, Trip.trip_date, Trip.trip_time).all())
+
+    grouped: dict[tuple[str, date], list[Trip]] = defaultdict(list)
+    for trip in trips:
+        if trip.status.upper() not in statuses:
+            period.non_billable += 1
+            continue
+        grouped[(trip.vehicle_number, trip.trip_date)].append(trip)
+
+    query = (vehicle_query or "").strip().upper().replace(" ", "")
+    summaries: dict[str, VehicleSummary] = {}
+    by_date: dict[date, Bucket] = {d: Bucket(d) for d in period.date_list}
+    by_route: dict[str, Bucket] = {}
+
+    for (number, day), day_trips in grouped.items():
+        vehicle = vehicles.get(number)
+        if vehicle is not None:
+            terms = vehicle.terms()
+        else:
+            capacity = max((t.seat_capacity or 0) for t in day_trips) or None
+            terms = billing.VehicleTerms(billing.default_status_for_capacity(capacity, rules), capacity=capacity)
+        status = terms.payment_status
+        if query and query not in number:
+            continue
+        if payment_status and status != payment_status:
+            continue
+
+        result = billing.compute_day(terms, [trip_input(t) for t in day_trips], rules)
+        line_by_key = {line.key: line for line in result.lines}
+        billed = [t for t in day_trips if not t.excluded]
+        calc = DayCalc(
+            vehicle=number, day=day, trips=day_trips, result=result,
+            passengers=sum(t.seats_booked or 0 for t in billed),
+            revenue=round(sum(t.revenue or 0 for t in billed), 2),
+        )
+        period.days[(number, day)] = calc
+        period.lines.update(line_by_key)
+        period.excluded += len(day_trips) - len(billed)
+        if any(t.revenue is not None for t in day_trips):
+            period.has_revenue = True
+
+        summary = summaries.setdefault(number, VehicleSummary(number=number, vehicle=vehicle))
+        summary.days[day] = calc
+        summary.trips += result.billable_trips
+        summary.passengers += calc.passengers
+        summary.fixed += result.fixed_amount
+        summary.capacity += result.capacity_amount
+        summary.revenue += calc.revenue
+        if result.mode in (billing.MODE_FIXED_PAIR, billing.MODE_HALF_FIXED):
+            summary.fixed_days += 1
+
+        for bucket in (by_date.setdefault(day, Bucket(day)), period.totals):
+            bucket.trips += result.billable_trips
+            bucket.passengers += calc.passengers
+            bucket.fixed += result.fixed_amount
+            bucket.capacity += result.capacity_amount
+            bucket.revenue += calc.revenue
+            bucket.vehicles.add(number)
+
+        for trip in billed:
+            line = line_by_key[trip.id]
+            bucket = by_route.setdefault(trip.route_name or "Unassigned", Bucket(trip.route_name or "Unassigned"))
+            bucket.trips += 1
+            bucket.passengers += trip.seats_booked or 0
+            if line.is_fixed:
+                bucket.fixed += line.amount
+            else:
+                bucket.capacity += line.amount
+            bucket.revenue += trip.revenue or 0
+            bucket.vehicles.add(number)
+
+    for s in summaries.values():
+        s.fixed, s.capacity, s.revenue = round(s.fixed, 2), round(s.capacity, 2), round(s.revenue, 2)
+    for b in [period.totals, *by_date.values(), *by_route.values()]:
+        b.fixed, b.capacity, b.revenue = round(b.fixed, 2), round(b.capacity, 2), round(b.revenue, 2)
+
+    period.vehicles = sorted(summaries.values(), key=lambda s: s.number)
+    period.dates = [by_date[d] for d in sorted(by_date)]
+    period.routes = sorted(by_route.values(), key=lambda b: -b.total)
+    return period
+
+
+# --------------------------------------------------------------------------- Excel export
+
+HEADER_FILL = PatternFill("solid", fgColor="1E3A8A")
+SUB_FILL = PatternFill("solid", fgColor="E0E7FF")
+TOTAL_FILL = PatternFill("solid", fgColor="FEF3C7")
+WHITE_BOLD = Font(bold=True, color="FFFFFF")
+BOLD = Font(bold=True)
+THIN = Side(style="thin", color="CBD5E1")
+BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
+MONEY = '"\u20b9"#,##0.00'
+
+
+def _style_range(ws, row, first_col, last_col, fill=None, font=None):
+    for col in range(first_col, last_col + 1):
+        cell = ws.cell(row=row, column=col)
+        cell.border = BORDER
+        if fill:
+            cell.fill = fill
+        if font:
+            cell.font = font
+
+
+def export_workbook(period: Period) -> io.BytesIO:
+    wb = openpyxl.Workbook()
+    dates = period.date_list
+
+    # Sheet 1: vehicle x date payment summary (mirrors the "Raw File" layout)
+    ws = wb.active
+    ws.title = "Payment Summary"
+    fixed_cols = ["Vehicle Number", "Capacity", "Payment Status", "Fixed Amount", "Route"]
+    per_day = ["Trips", "Passengers", "Fixed", "Capacity-wise", "Payout"]
+    for i, name in enumerate(fixed_cols, start=1):
+        ws.cell(row=1, column=i, value=name)
+        ws.merge_cells(start_row=1, start_column=i, end_row=2, end_column=i)
+    col = len(fixed_cols) + 1
+    for d in dates + ["Total"]:
+        ws.cell(row=1, column=col, value=d.strftime("%d-%b-%Y (%a)") if isinstance(d, date) else d)
+        ws.merge_cells(start_row=1, start_column=col, end_row=1, end_column=col + len(per_day) - 1)
+        for j, name in enumerate(per_day):
+            ws.cell(row=2, column=col + j, value=name)
+        col += len(per_day)
+    last_col = col - 1
+    _style_range(ws, 1, 1, last_col, HEADER_FILL, WHITE_BOLD)
+    _style_range(ws, 2, 1, last_col, SUB_FILL, BOLD)
+    for r in (1, 2):
+        for c in range(1, last_col + 1):
+            ws.cell(row=r, column=c).alignment = CENTER
+
+    row = 3
+    for s in period.vehicles:
+        v = s.vehicle
+        values = [s.number, v.capacity if v else None, v.status_label if v else "Not configured",
+                  (v.fixed_amount if v and v.fixed_amount is not None else period.rules.default_fixed_amount)
+                  if (not v or v.payment_status == billing.FIXED) else None,
+                  v.route_name if v else None]
+        for d in dates:
+            calc = s.days.get(d)
+            if calc:
+                values += [calc.result.billable_trips, calc.passengers, calc.result.fixed_amount,
+                           calc.result.capacity_amount, calc.total]
+            else:
+                values += [0, None, None, None, None]
+        values += [s.trips, s.passengers, s.fixed, s.capacity, s.total]
+        ws.append(values)
+        _style_range(ws, row, 1, last_col)
+        row += 1
+
+    totals = ["TOTAL", None, None, None, None]
+    for b in period.dates:
+        totals += [b.trips, b.passengers, b.fixed, b.capacity, b.total]
+    t = period.totals
+    totals += [t.trips, t.passengers, t.fixed, t.capacity, t.total]
+    ws.append(totals)
+    _style_range(ws, row, 1, last_col, TOTAL_FILL, BOLD)
+
+    for r in range(3, row + 1):
+        ws.cell(row=r, column=4).number_format = MONEY
+        for k in range(len(dates) + 1):
+            base = len(fixed_cols) + 1 + k * len(per_day)
+            for off in (2, 3, 4):
+                ws.cell(row=r, column=base + off).number_format = MONEY
+    ws.column_dimensions["A"].width = 14
+    ws.column_dimensions["C"].width = 14
+    ws.column_dimensions["D"].width = 13
+    ws.column_dimensions["E"].width = 34
+    for c in range(len(fixed_cols) + 1, last_col + 1):
+        ws.column_dimensions[get_column_letter(c)].width = 12
+    ws.freeze_panes = "F3"
+
+    # Sheet 2: trip audit
+    audit = wb.create_sheet("Trip Audit")
+    head = ["Date", "Vehicle", "Trip ID", "Start", "Route", "Status", "Seat Capacity", "Seats Booked",
+            "Paid Pax", "Billed Units", "Category", "Rate", "Amount", "Revenue", "Rule Applied", "Remark"]
+    audit.append(head)
+    _style_range(audit, 1, 1, len(head), HEADER_FILL, WHITE_BOLD)
+    for (number, day), calc in sorted(period.days.items(), key=lambda kv: (kv[0][1], kv[0][0])):
+        for trip in sorted(calc.trips, key=lambda t: t.trip_time):
+            line = period.lines[trip.id]
+            audit.append([day, number, trip.trip_code, trip.trip_time.strftime("%H:%M"), trip.route_name,
+                          trip.status, trip.seat_capacity, trip.seats_booked, trip.paid_passengers, line.units,
+                          line.label, line.rate, line.amount, trip.revenue, line.reason, trip.remark])
+    for r in range(2, audit.max_row + 1):
+        audit.cell(row=r, column=1).number_format = "dd-mm-yyyy"
+        for c in (12, 13, 14):
+            audit.cell(row=r, column=c).number_format = MONEY
+    for i, w in enumerate([12, 13, 10, 8, 34, 12, 8, 8, 8, 8, 16, 10, 12, 12, 70, 30], start=1):
+        audit.column_dimensions[get_column_letter(i)].width = w
+    audit.freeze_panes = "A2"
+    audit.auto_filter.ref = f"A1:{get_column_letter(len(head))}{audit.max_row}"
+
+    # Sheet 3/4: daily and route summaries
+    for title, buckets, label in (("Daily Summary", period.dates, "Date"), ("Route Summary", period.routes, "Route")):
+        sheet = wb.create_sheet(title)
+        cols = [label, "Vehicles", "Trips", "Passengers", "Fixed", "Capacity-wise", "Payout", "Revenue"]
+        sheet.append(cols)
+        _style_range(sheet, 1, 1, len(cols), HEADER_FILL, WHITE_BOLD)
+        for b in buckets:
+            sheet.append([b.key, len(b.vehicles), b.trips, b.passengers, b.fixed, b.capacity, b.total, b.revenue])
+        sheet.append(["TOTAL", len(period.totals.vehicles), period.totals.trips, period.totals.passengers,
+                      period.totals.fixed, period.totals.capacity, period.totals.total, period.totals.revenue])
+        _style_range(sheet, sheet.max_row, 1, len(cols), TOTAL_FILL, BOLD)
+        for r in range(2, sheet.max_row + 1):
+            if label == "Date":
+                sheet.cell(row=r, column=1).number_format = "dd-mm-yyyy (ddd)"
+            for c in (5, 6, 7, 8):
+                sheet.cell(row=r, column=c).number_format = MONEY
+        sheet.column_dimensions["A"].width = 40 if label == "Route" else 18
+        for c in range(2, len(cols) + 1):
+            sheet.column_dimensions[get_column_letter(c)].width = 14
+
+    # Sheet 5: rules used
+    rules = wb.create_sheet("Rules Applied")
+    r = period.rules
+    for item in [
+        ("Period", f"{period.start:%d-%m-%Y} to {period.end:%d-%m-%Y}"),
+        ("Default fixed amount (2 trips / day)", r.default_fixed_amount),
+        ("Capacity-wise rate for middle / non-fixed trips", r.middle_trip_rate),
+        ("Rate for Capacity vehicles", r.capacity_vehicle_rate),
+        ("Morning fixed trip must start by", r.morning_cutoff.strftime("%H:%M")),
+        ("Evening fixed trip must start after", r.evening_cutoff.strftime("%H:%M")),
+        ("Capacity-wise basis", billing.BASIS_LABELS.get(r.basis, r.basis)),
+        ("If only one fixed trip qualifies", billing.POLICY_LABELS.get(r.single_anchor_policy, r.single_anchor_policy)),
+        ("Generated at", datetime.now().strftime("%d-%m-%Y %H:%M")),
+    ]:
+        rules.append(list(item))
+    rules.column_dimensions["A"].width = 48
+    rules.column_dimensions["B"].width = 40
+    for c in rules["A"]:
+        c.font = BOLD
+
+    out = io.BytesIO()
+    wb.save(out)
+    out.seek(0)
+    return out

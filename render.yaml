@@ -1,0 +1,23 @@
+# Render Blueprint: New > Blueprint > pick this repo. Render asks for the values marked sync: false.
+services:
+  - type: web
+    name: shuttlespeed
+    runtime: python
+    plan: starter            # the free plan sleeps when idle; starter stays on
+    buildCommand: pip install -r requirements.txt
+    # --preload creates the tables once before the workers start
+    startCommand: gunicorn app:app --preload --workers 2 --timeout 120 --bind 0.0.0.0:$PORT
+    healthCheckPath: /login
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.13.1
+      - key: SHUTTLE_SECRET_KEY
+        generateValue: true
+      - key: SHUTTLE_SECURE_COOKIES
+        value: "1"
+      - key: SHUTTLE_BEHIND_PROXY
+        value: "1"
+      - key: DATABASE_URL       # Supabase > Connect > Session pooler URI (with your password)
+        sync: false
+      - key: SHUTTLE_MAIL_JSON  # optional: SMTP settings as one line of JSON
+        sync: false

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Users and access{% endblock %}
+{% block heading %}Users and access{% endblock %}
+{% block lede %}Administrators change payment rules, manage users and can delete records. Accounts staff upload files, set up vehicles and routes, and mark trips as no payment.{% endblock %}
+{% block actions %}<a class="btn btn-primary" href="{{ url_for('admin.user_new') }}">Add a user</a>{% endblock %}
+{% block content %}
+<section class="panel table-wrap" aria-label="Users">
+  <table class="table">
+    <thead><tr><th scope="col">Name</th><th scope="col">Signs in with</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Last sign in (UTC)</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>
+    {% for u in users %}
+      <tr class="{{ 'is-excluded' if not u.active }}">
+        <td><span class="strong">{{ u.name }}</span>{% if u.id == current_user.id %} <span class="tag tag-plain">You</span>{% endif %}</td>
+        <td>{{ u.email or '' }}{% if u.email and u.phone %}<span class="sub">{{ u.phone }}</span>{% else %}{{ u.phone or '' }}{% endif %}</td>
+        <td>{{ u.ROLES.get(u.role, u.role) }}</td>
+        <td>{% if u.active %}Active{% else %}<span class="tag tag-danger">Disabled</span>{% endif %}</td>
+        <td class="nowrap">{{ u.last_login_at.strftime('%d %b %Y, %H:%M') if u.last_login_at else 'Never' }}</td>
+        <td><div class="actions"><a class="btn btn-quiet btn-sm" href="{{ url_for('admin.user_edit', user_id=u.id) }}" aria-label="Edit {{ u.name }}">Edit</a></div></td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

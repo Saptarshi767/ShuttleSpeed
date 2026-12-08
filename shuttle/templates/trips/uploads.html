@@ -1,0 +1,73 @@
+{% extends "base.html" %}
+{% block title %}Upload files{% endblock %}
+{% block heading %}Upload files{% endblock %}
+{% block lede %}Excel exports go in here. Uploading the same file again updates the trips already on file instead of adding duplicates.{% endblock %}
+{% block content %}
+{% set where = {
+  'vehicles': ('Payment File', 'Raw File or Sheet2'),
+  'trips': ('Trip Wise Data', 'admin-trips'),
+  'revenue': ('Time Wise Data', 'admin-revenue'),
+} %}
+{% set order = ['vehicles', 'trips', 'revenue'] %}
+<section class="panel" aria-label="Upload steps">
+  <ol class="steps">
+    {% for kind in order if kind in kinds %}
+    {% set title, hint = kinds[kind] %}
+    <li class="step" id="{{ kind }}">
+      <span class="step-num" aria-hidden="true">{{ loop.index }}</span>
+      <div>
+        <h2>{{ title }}{% if kind == 'revenue' %} <span class="optional">optional</span>{% endif %}</h2>
+        <p>{{ hint }}</p>
+        {% if kind in where %}<p class="where">Workbook: {{ where[kind][0] }} → sheet {{ where[kind][1] }}. The right sheet is found automatically.</p>{% endif %}
+        {% if kind == 'vehicles' %}<p class="where">Do this first so new vehicles get the right capacity and payment status.</p>{% endif %}
+        {% if kind == 'revenue' %}<p class="where">Needed only for margin figures and the paid-passenger basis.</p>{% endif %}
+      </div>
+      <form class="step-upload" method="post" enctype="multipart/form-data" data-busy="Reading file…">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <input type="hidden" name="kind" value="{{ kind }}">
+        <label class="drop" data-drop>
+          <input type="file" name="file" accept=".xlsx,.xlsm,.csv" required aria-describedby="{{ kind }}-types {{ kind }}-error">
+          <span class="drop-btn">Choose file</span>
+          <span class="drop-or">or drop it here</span>
+          <span class="drop-types" id="{{ kind }}-types">.xlsx, .xlsm or .csv, up to 40 MB</span>
+        </label>
+        <div class="file-ready" data-file-ready hidden>
+          <div class="file-meta"><b class="file-name"></b><span class="file-size"></span></div>
+          <button class="btn btn-quiet btn-sm" type="button" data-clear-file>Remove</button>
+        </div>
+        <p class="file-error" id="{{ kind }}-error" role="alert"></p>
+        <button class="btn btn-primary btn-upload" type="submit">Upload {{ title|lower }}</button>
+        <a class="template-link" href="{{ url_for('trips.upload_template', kind=kind) }}">Download a blank template</a>
+      </form>
+    </li>
+    {% endfor %}
+  </ol>
+</section>
+
+<section class="section" aria-labelledby="history-h">
+  <h2 class="section-title" id="history-h">Upload history</h2>
+  {% if logs %}
+  <div class="panel table-wrap">
+    <table class="table table-dense">
+      <thead><tr><th scope="col">When (UTC)</th><th scope="col">File</th><th scope="col" class="num">Rows</th><th scope="col" class="num">Added</th><th scope="col" class="num">Updated</th><th scope="col" class="num">Skipped</th><th scope="col">Summary</th><th scope="col">By</th></tr></thead>
+      <tbody>
+      {% for log in logs %}
+        <tr>
+          <td class="nowrap">{{ log.created_at.strftime('%d %b %Y, %H:%M') }}</td>
+          <td><span class="strong">{{ log.filename }}</span><span class="sub">{{ kinds[log.kind][0] if log.kind in kinds else log.kind|capitalize }}</span></td>
+          <td class="num">{{ log.rows_read|inr }}</td>
+          <td class="num">{{ log.inserted|inr }}</td>
+          <td class="num">{{ log.updated|inr }}</td>
+          <td class="num">{% if log.skipped %}<span class="strong">{{ log.skipped|inr }}</span>{% else %}0{% endif %}</td>
+          <td class="muted">{{ log.message }}</td>
+          <td class="nowrap">{{ log.user.name if log.user else '—' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">Nothing uploaded yet. The last 30 uploads appear here with row counts.</p>
+  {% endif %}
+</section>
+{% endblock %}

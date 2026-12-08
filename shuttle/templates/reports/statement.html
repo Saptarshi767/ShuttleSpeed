@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+{% from "_macros.html" import money, status_badge, category_badge, mode_badge, range_form, empty_state, day_strip, strip_legend %}
+{% set is_fixed = not vehicle or vehicle.payment_status == 'FIXED' %}
+{% block title %}{{ number }} statement{% endblock %}
+{% block heading %}Statement for <span class="plate">{{ number }}</span>{% endblock %}
+{% block lede %}{{ period.start.strftime('%d %b') }} – {{ period.end.strftime('%d %b %Y') }}. Every trip shows the rule that priced it.{% endblock %}
+{% block actions %}
+{{ range_form(period) }}
+<button class="btn btn-secondary" type="button" data-print>Print</button>
+{% if vehicle %}<a class="btn btn-secondary" href="{{ url_for('fleet.vehicle_edit', vehicle_id=vehicle.id) }}">Change terms</a>{% endif %}
+{% if balance and balance.pending %}<a class="btn btn-primary" href="{{ url_for('payments.new', vehicle=number, **{'from': period.start.isoformat(), 'to': period.end.isoformat()}) }}">Pay {{ money(balance.pending) }}</a>{% endif %}
+{% endblock %}
+{% block content %}
+<section class="panel" aria-label="Vehicle terms and totals">
+  <div class="statement-head">
+    <div>
+      <div class="plate-big">{{ number }}</div>
+      <p class="muted">{{ vehicle.route_name if vehicle and vehicle.route_name else 'No route set' }}</p>
+      <dl class="terms" style="margin-top: 14px">
+        <dt>Seats</dt><dd>{{ vehicle.capacity if vehicle and vehicle.capacity else '—' }}</dd>
+        <dt>Fleet partner</dt><dd>{{ vehicle.fleet_partner if vehicle and vehicle.fleet_partner else '—' }}</dd>
+        {% if vehicle and vehicle.remark %}<dt>Remark</dt><dd>{{ vehicle.remark }}</dd>{% endif %}
+      </dl>
+    </div>
+    <dl class="terms">
+      <dt>Paid as</dt><dd>{{ status_badge(vehicle.payment_status if vehicle else None) }}{% if not vehicle %} <span class="muted">(default rules)</span>{% endif %}</dd>
+      {% if is_fixed %}
+      <dt>Fixed per day</dt><dd>{{ money(vehicle.fixed_amount if vehicle and vehicle.fixed_amount is not none else period.rules.default_fixed_amount) }} <span class="muted">for first + last trip</span></dd>
+      <dt>Other trips</dt><dd>{{ money(vehicle.seat_rate if vehicle and vehicle.seat_rate is not none else period.rules.middle_trip_rate) }} <span class="muted">per passenger</span></dd>
+      <dt>Fixed only if</dt><dd>first trip by {{ period.rules.morning_cutoff.strftime('%H:%M') }}, last trip after {{ period.rules.evening_cutoff.strftime('%H:%M') }}</dd>
+      {% else %}
+      <dt>Every trip</dt><dd>{{ money(vehicle.seat_rate if vehicle.seat_rate is not none else period.rules.capacity_vehicle_rate) }} <span class="muted">per passenger</span></dd>
+      {% endif %}
+    </dl>
+    {% if summary %}
+    <dl class="ledger">
+      <div><dt>Fixed<small>{{ summary.fixed_days }} day{{ 's' if summary.fixed_days != 1 }} with a fixed amount</small></dt><span class="leader"></span><dd>{{ money(summary.fixed, 2) }}</dd></div>
+      <div><dt>Capacity-wise<small>{{ summary.passengers|inr }} passengers, {{ summary.trips }} trips</small></dt><span class="leader"></span><dd>{{ money(summary.capacity, 2) }}</dd></div>
+      <div class="total"><dt>Net payable</dt><span class="leader"></span><dd>{{ money(summary.total, 2) }}</dd></div>
+      {% if balance %}
+      <div><dt>Paid<small>{{ balance.invoices|length }} day{{ 's' if balance.invoices|length != 1 }} invoiced</small></dt><span class="leader"></span><dd class="pos">{{ money(balance.paid, 2) }}</dd></div>
+      <div><dt>Pending<small>{{ balance.unpaid_days|length }} day{{ 's' if balance.unpaid_days|length != 1 }} not paid yet</small></dt><span class="leader"></span><dd>{{ money(balance.pending, 2) }}</dd></div>
+      {% endif %}
+    </dl>
+    {% endif %}
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="days-h">
+  <div class="panel-head">
+    <h2 id="days-h">Day by day</h2>
+    {% if summary %}<span class="note">{{ summary.days|length }} day{{ 's' if summary.days|length != 1 }} with trips</span>
+    <div class="end no-print">{{ strip_legend(period.rules, is_fixed) }}</div>{% endif %}
+  </div>
+  {% if not summary %}
+    {{ empty_state("No trips in these dates", "This vehicle is configured but has no trips between " ~ period.start.strftime('%d %b') ~ " and " ~ period.end.strftime('%d %b %Y') ~ ". Try a wider date range.") }}
+  {% else %}
+  {% for day, calc in summary.days|dictsort %}
+  <article class="day" aria-labelledby="day-{{ loop.index }}">
+    <div class="day-head">
+      <h3 id="day-{{ loop.index }}">{{ day.strftime('%A %d %b') }}</h3>
+      {{ mode_badge(calc.result.mode) }}
+      <span class="rule-note">{{ calc.result.note }}</span>
+      <span class="day-total">
+        {% set p = paid.get(day) %}
+        {% if p %}<a class="tag tag-fixed tag-link" href="{{ url_for('payments.detail', payment_id=p.id) }}">Paid · {{ p.invoice_no }}</a>
+        {% elif calc.total > 0 %}<span class="tag tag-capacity">Pending</span>{% endif %}
+        {{ money(calc.total, 2) }}
+      </span>
+    </div>
+    {{ day_strip(calc.result.lines, period.rules, is_fixed) }}
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th scope="col">Start</th><th scope="col">Trip</th><th scope="col">Route</th><th scope="col" class="num">Booked</th><th scope="col">Category</th><th scope="col">Rule applied</th><th scope="col" class="num">Amount</th></tr></thead>
+        <tbody>
+        {% for trip in calc.trips|sort(attribute='trip_time') %}
+          {% set line = period.lines.get(trip.id) %}
+          <tr class="{{ 'is-excluded' if trip.excluded }}">
+            <td class="strong mono-num">{{ trip.trip_time.strftime('%H:%M') }}</td>
+            <td class="code">{{ trip.trip_code }}</td>
+            <td>{{ trip.route_name or '—' }}</td>
+            <td class="num">{{ trip.seats_booked }}{% if trip.seat_capacity %}<span class="muted"> / {{ trip.seat_capacity }}</span>{% endif %}</td>
+            <td>{{ category_badge(line) }}</td>
+            <td class="muted">{{ line.reason if line else '' }}</td>
+            <td class="num strong amount">{{ money(line.amount, 2) if line else '—' }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </article>
+  {% endfor %}
+  {% endif %}
+</section>
+{% endblock %}

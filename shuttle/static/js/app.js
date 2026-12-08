@@ -1,0 +1,183 @@
+(function () {
+  "use strict";
+
+  var body = document.body;
+
+  // ---- mobile navigation drawer ----
+  var navBtn = document.querySelector("[data-toggle-nav]");
+  var nav = document.getElementById("nav");
+  function setNav(open) {
+    body.classList.toggle("nav-open", open);
+    if (navBtn) {
+      navBtn.setAttribute("aria-expanded", open ? "true" : "false");
+      navBtn.setAttribute("aria-label", open ? "Close navigation" : "Open navigation");
+    }
+    if (open && nav) { var first = nav.querySelector("a"); if (first) first.focus(); }
+  }
+  if (navBtn) {
+    navBtn.addEventListener("click", function () { setNav(!body.classList.contains("nav-open")); });
+    // the dimmed backdrop is body::after, so a click outside the drawer closes it
+    document.addEventListener("click", function (e) {
+      if (body.classList.contains("nav-open") && nav && !nav.contains(e.target) && !navBtn.contains(e.target)) setNav(false);
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && body.classList.contains("nav-open")) { setNav(false); navBtn.focus(); }
+    });
+  }
+
+  // ---- messages: dismiss button; success and info notes fade after 8s ----
+  document.querySelectorAll(".msg").forEach(function (el) {
+    var btn = el.querySelector("[data-dismiss]");
+    if (btn) btn.addEventListener("click", function () { el.remove(); });
+    if (el.classList.contains("msg-success") || el.classList.contains("msg-info")) {
+      setTimeout(function () {
+        if (!el.isConnected || el.matches(":hover") || el.contains(document.activeElement)) return;
+        el.remove();
+      }, 8000);
+    }
+  });
+
+  // ---- confirm before destructive submits ----
+  document.querySelectorAll("form[data-confirm]").forEach(function (form) {
+    form.addEventListener("submit", function (e) {
+      if (!window.confirm(form.getAttribute("data-confirm"))) e.preventDefault();
+    });
+  });
+
+  // ---- print buttons (no inline handlers) ----
+  document.querySelectorAll("[data-print]").forEach(function (btn) {
+    btn.addEventListener("click", function () { window.print(); });
+  });
+
+  // ---- password visibility ----
+  document.querySelectorAll("[data-toggle-password]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var input = document.getElementById(btn.getAttribute("data-toggle-password"));
+      if (!input) return;
+      var show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.setAttribute("aria-label", show ? "Hide password" : "Show password");
+      btn.setAttribute("aria-pressed", show ? "true" : "false");
+    });
+  });
+
+  // ---- sign-in: say whether the identifier reads as an email or a phone number ----
+  var ident = document.getElementById("identifier");
+  var kind = document.getElementById("identifier-kind");
+  if (ident && kind) {
+    var update = function () {
+      var v = ident.value.trim();
+      kind.textContent = v === "" ? "" : (v.indexOf("@") >= 0 ? "Email" : (/^[+\d\s()-]{6,}$/.test(v) ? "Phone" : ""));
+    };
+    ident.addEventListener("input", update);
+    update();
+  }
+
+  // ---- upload boxes: choose / drop a file, see it, remove it, upload it ----
+  function fileSize(bytes) {
+    return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : Math.max(1, Math.round(bytes / 1024)) + " KB";
+  }
+  document.querySelectorAll(".step-upload").forEach(function (form) {
+    var zone = form.querySelector("[data-drop]");
+    var input = form.querySelector("input[type=file]");
+    var ready = form.querySelector("[data-file-ready]");
+    var error = form.querySelector(".file-error");
+    var clear = form.querySelector("[data-clear-file]");
+    if (!zone || !input || !ready) return;
+    form.noValidate = true; // our own message below replaces the browser popup
+
+    function sync() {
+      var f = input.files.length ? input.files[0] : null;
+      zone.hidden = !!f;
+      ready.hidden = !f;
+      form.classList.toggle("has-file", !!f);
+      if (f) {
+        ready.querySelector(".file-name").textContent = f.name;
+        ready.querySelector(".file-size").textContent = fileSize(f.size);
+        if (error) error.textContent = "";
+      }
+    }
+    input.addEventListener("change", sync);
+    if (clear) clear.addEventListener("click", function () {
+      input.value = "";
+      sync();
+      input.focus();
+    });
+
+    // the whole box accepts a dropped file, before or after one is chosen
+    ["dragenter", "dragover"].forEach(function (ev) {
+      form.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.add("is-over"); });
+    });
+    ["dragleave", "drop"].forEach(function (ev) {
+      form.addEventListener(ev, function (e) { e.preventDefault(); zone.classList.remove("is-over"); });
+    });
+    form.addEventListener("drop", function (e) {
+      if (e.dataTransfer && e.dataTransfer.files.length) { input.files = e.dataTransfer.files; sync(); }
+    });
+
+    form.addEventListener("submit", function (e) {
+      if (input.files.length) return;
+      e.preventDefault();
+      e.stopImmediatePropagation(); // keep the busy state from kicking in
+      if (error) error.textContent = "Choose a file first, then press Upload.";
+      input.focus();
+    });
+    sync();
+  });
+
+  // ---- busy state while a form uploads ----
+  document.querySelectorAll("form[data-busy]").forEach(function (form) {
+    form.addEventListener("submit", function () {
+      var btn = form.querySelector("button[type=submit]");
+      if (!btn) return;
+      btn.setAttribute("aria-busy", "true");
+      btn.textContent = form.getAttribute("data-busy");
+      // disable after the submit has been dispatched so the button value is not lost
+      setTimeout(function () { btn.disabled = true; }, 0);
+    });
+  });
+
+  // ---- only one "no pay" popover open at a time; Escape closes it ----
+  var pops = document.querySelectorAll("details.pop");
+  pops.forEach(function (d) {
+    d.addEventListener("toggle", function () {
+      if (!d.open) return;
+      pops.forEach(function (o) { if (o !== d) o.open = false; });
+      var field = d.querySelector("input:not([type=hidden]), button[type=submit]");
+      if (field) field.focus();
+    });
+  });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    pops.forEach(function (d) { if (d.open) { d.open = false; d.querySelector("summary").focus(); } });
+  });
+
+  // ---- bulk selection on the vehicle table ----
+  var all = document.getElementById("select-all");
+  var bar = document.getElementById("bulk-bar");
+  var boxes = document.querySelectorAll("input.row-check");
+  var counter = document.getElementById("bulk-count");
+  function refresh() {
+    var n = 0;
+    boxes.forEach(function (b) { if (b.checked) n++; });
+    if (bar) bar.classList.toggle("is-on", n > 0);
+    if (counter) counter.textContent = n + (n === 1 ? " vehicle selected" : " vehicles selected");
+    if (all) { all.checked = n > 0 && n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; }
+  }
+  if (all) all.addEventListener("change", function () { boxes.forEach(function (b) { b.checked = all.checked; }); refresh(); });
+  boxes.forEach(function (b) { b.addEventListener("change", refresh); });
+  if (boxes.length) refresh();
+
+  // ---- vehicle form: show the fixed amount only for fixed vehicles ----
+  var statusRadios = document.querySelectorAll("input[name=payment_status]");
+  function syncStatus() {
+    var checked = document.querySelector("input[name=payment_status]:checked");
+    var fixed = !checked || checked.value === "FIXED";
+    document.querySelectorAll("[data-show-fixed]").forEach(function (el) { el.hidden = !fixed; });
+    document.querySelectorAll("[data-rate-hint]").forEach(function (el) {
+      el.textContent = fixed ? el.getAttribute("data-fixed-text") : el.getAttribute("data-capacity-text");
+    });
+  }
+  statusRadios.forEach(function (r) { r.addEventListener("change", syncStatus); });
+  if (statusRadios.length) syncStatus();
+})();

@@ -1,0 +1,189 @@
+# ShuttleSpeed vehicle accounts
+
+A small web app for a shuttle operator's accounts team. It reads the trip exports, works out what every vehicle is owed for each day, records payments to vendors, and emails each vendor a PDF invoice.
+
+- **Pricing, per vehicle per day.** Fixed vehicles get a fixed amount (default ₹3,500) for the first and last trip of the day, as long as the first starts by 10:00 and the last after 15:30. Every other trip is paid per passenger (default ₹70). Capacity vehicles are paid per passenger on every trip (default ₹75). All amounts and cut-offs can be changed on the Payment rules page.
+- **Upload Excel, download Excel.** Upload the vehicle sheet, the trip export and (optionally) the revenue export. Download a payment workbook with a trip-by-trip audit sheet.
+- **Paid and pending.** Each vehicle shows its payout, how much is paid and how much is pending. **Pay** records the payment, creates an invoice (`INV-YYYYMM-0001`) and emails the PDF to the vendor.
+- **No pay.** Any trip can be marked "no pay" in the Trip ledger until its day is paid. Paid days are locked so they always match the invoice; an administrator can void a payment to unlock them.
+- **Users.** Sign in with email or phone number. There are two roles: Administrator and Accounts staff.
+
+Deploying for a team: see **[DEPLOYMENT.md](DEPLOYMENT.md)** (Render + Supabase, or an office PC with Cloudflare Tunnel).
+
+---
+
+## Run it on your own computer
+
+You need **Python 3.11 or newer** (3.13 is what it is developed on) and **Git**.
+
+### Windows (PowerShell)
+
+```powershell
+git clone https://github.com/Saptarshi767/ShuttleSpeed.git
+cd ShuttleSpeed
+py -3 -m venv .venv
+.\.venv\Scripts\Activate.ps1          # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+pip install -r requirements.txt
+python app.py
+```
+
+### macOS / Linux
+
+```bash
+git clone https://github.com/Saptarshi767/ShuttleSpeed.git
+cd ShuttleSpeed
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+python app.py
+```
+
+Open **http://127.0.0.1:5000**.
+
+### First run
+
+1. The first visit opens **Create the administrator**. Enter your name, an email and/or phone number, and a password (at least 8 characters, with a letter and a number). This screen only appears while there are no users.
+2. Go to **Upload files** and upload these, in order:
+
+   | Step | What | Usual workbook / sheet |
+   |---|---|---|
+   | 1 | Vehicle configuration | Payment File → *Raw File* or *Sheet2*, or the app's template |
+   | 2 | Trip data | Trip Wise Data → *admin-trips* |
+   | 3 | Revenue (optional) | Time Wise Data → *admin-revenue* |
+
+   The right sheet and header row are found automatically. Uploading the same file again updates trips instead of duplicating them.
+3. Add vendor details (name, email, phone) to each vehicle, either on the vehicle page or with the **vehicle template** columns `Vendor Name`, `Vendor Email`, `Vendor Phone`. The invoice is emailed to that address.
+4. Open **This period** for the settlement, then **Vehicles** to see paid and pending amounts and press **Pay**.
+
+### Let other people on your network use it
+
+By default the app only listens on your own computer. To let colleagues on the same office network connect:
+
+```powershell
+$env:HOST = "0.0.0.0"; python app.py        # Windows
+HOST=0.0.0.0 python app.py                    # macOS / Linux
+```
+
+They open `http://<your-computer's-IP>:5000`. Windows Firewall will ask to allow Python; allow it on **private** networks only. This is still the development server: fine for a few people in an office, not for the internet. For that, see [DEPLOYMENT.md](DEPLOYMENT.md).
+
+### A production server on your own machine
+
+```powershell
+waitress-serve --listen=127.0.0.1:8000 app:app                                 # Windows
+```
+```bash
+gunicorn app:app --preload --workers 2 --timeout 120 --bind 127.0.0.1:8000    # macOS / Linux
+```
+
+---
+
+## Sending invoice emails
+
+Until email is set up, **Pay** still records the payment and creates the invoice. The email is saved as a file in `instance/outbox/<invoice>.eml` instead of being sent, and the payment shows "Not emailed: mail not set up". Use **Email invoice** on the payment page after setting up email.
+
+**On your own computer**, create this file (the folder sits outside the project, so the password is never committed):
+
+- Windows: `%USERPROFILE%\.shuttle\mail.json`
+- macOS / Linux: `~/.shuttle/mail.json`
+
+```json
+{
+  "host": "smtp.gmail.com",
+  "port": 587,
+  "security": "starttls",
+  "username": "accounts@yourcompany.com",
+  "password": "your app password",
+  "from": "ShuttleSpeed Accounts <accounts@yourcompany.com>",
+  "cc": ""
+}
+```
+
+- `security` is `starttls` (port 587), `ssl` (port 465) or `none`.
+- `cc` is optional, for example your own accounts inbox so you keep a copy.
+- **Gmail / Google Workspace:** turn on 2-Step Verification, then create an **App password** (Google Account → Security → App passwords) and use it as `password`. Your normal password will not work.
+- The file is read on every send, so you don't need to restart. **Payment rules → Invoice email** shows whether it is picked up.
+
+**On a host** (Render etc.), put the same JSON on one line in the `SHUTTLE_MAIL_JSON` environment variable. It takes priority over the file.
+
+---
+
+## Configuration
+
+Everything is optional for local use. See [`.env.example`](.env.example). The app does not load `.env` files itself, so set these in your terminal or your host's settings.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `SHUTTLE_SECRET_KEY` | generated into `instance/secret_key` | Signs sign-in cookies. Set it on any host, and keep it stable or everyone is signed out. |
+| `DATABASE_URL` | SQLite at `instance/shuttle.db` | Postgres URL, e.g. from Supabase. `postgres://` and `postgresql://` are both accepted; SSL is turned on unless the URL says otherwise. |
+| `SHUTTLE_SECURE_COOKIES` | off | `1` when served over HTTPS. |
+| `SHUTTLE_BEHIND_PROXY` | off | `1` behind Render, Cloudflare Tunnel or another reverse proxy, so client IPs and HTTPS are seen correctly. |
+| `SHUTTLE_MAIL_JSON` | none | SMTP settings as JSON (see above). |
+| `SHUTTLE_MAIL_CONFIG` | `~/.shuttle/mail.json` | A different path for the mail file. |
+| `HOST`, `PORT` | `127.0.0.1`, `5000` | Address for `python app.py`. |
+| `FLASK_DEBUG` | off | `1` for auto-reload and debug pages. Local only, never on a host. |
+
+---
+
+## Your data
+
+Everything lives in the `instance/` folder, which is **not** in Git:
+
+| File | What it is |
+|---|---|
+| `instance/shuttle.db` | The SQLite database: users, vehicles, trips, payments, settings |
+| `instance/secret_key` | Cookie signing key (when `SHUTTLE_SECRET_KEY` is not set) |
+| `instance/outbox/` | Invoice emails saved while mail is not set up |
+
+- **Back up** by copying `shuttle.db` while the app is stopped.
+- **Start from scratch** by stopping the app and deleting `shuttle.db`. The next visit asks you to create the administrator again.
+- **Sign everyone out** by deleting `instance/secret_key` (or changing `SHUTTLE_SECRET_KEY`) and restarting.
+- New columns added in later versions are added to an existing database automatically on start-up.
+
+---
+
+## How the code is laid out
+
+```
+app.py                      entry point (python app.py, or app:app for gunicorn / waitress)
+render.yaml                 Render blueprint
+shuttle/
+  __init__.py               app factory, config, database URL handling
+  billing.py                pricing rules for one vehicle-day (no Flask, easy to test)
+  reports.py                period totals (vehicle x day) and the Excel export
+  payments.py               paid / pending, recording payments, invoice PDF, email
+  importers.py              Excel / CSV upload parsing and templates
+  models.py                 database tables
+  security.py               CSRF, login throttling, roles
+  views/                    pages: auth, main (dashboard, reports), fleet, trips, payments, admin
+  templates/                Jinja templates
+  static/                   app.css (design tokens at the top), app.js
+  fonts/                    DejaVu Sans, used for the ₹ sign in invoices on Linux hosts
+```
+
+---
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| `Activate.ps1 cannot be loaded` | `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, then activate again. |
+| Port 5000 is in use | `$env:PORT=5050; python app.py` (or `PORT=5050 python app.py`). On macOS, AirPlay Receiver uses 5000. |
+| Changes don't show up | Restart `python app.py`, then press Ctrl+F5 in the browser. |
+| Sign out sends you straight back in | An older server may still be running. Close every terminal running the app, or end the stray `python.exe`, and start it once. |
+| "Your session expired or the form was tampered with" | The page was open across a restart or sign-out. Reload it and try again. |
+| "Could not find a header row" on upload | The file is for a different step. Check the table under *First run*, or download the blank template. |
+| Old `.xls` file | Open it in Excel and save as `.xlsx`. |
+| Too many sign-in attempts | Five wrong passwords lock that identifier for 10 minutes. Wait, or restart the app. |
+| Invoice email "failed" | The error is shown on the payment page. Check host, port, `security` and the app password, then press **Email invoice**. |
+| Forgotten admin password | Another administrator can reset it in **Users and access**. If you are the only one, stop the app, delete `instance/shuttle.db` (this deletes all data) and run the setup again. |
+
+---
+
+## Security notes
+
+- Passwords are stored as salted hashes. Every form has CSRF protection. Five failed sign-ins in 10 minutes block that identifier.
+- Changing a password signs out that user's other sessions.
+- Do not commit `instance/`, `.env` or `mail.json`; `.gitignore` already excludes them.
+- For anything reachable from the internet, use HTTPS, set `SHUTTLE_SECRET_KEY` and `SHUTTLE_SECURE_COOKIES=1`, and preferably put Cloudflare Access in front (see [DEPLOYMENT.md](DEPLOYMENT.md)).
+
+Fonts: DejaVu Sans is bundled under its own free licence (`shuttle/fonts/DejaVu-LICENSE.txt`).

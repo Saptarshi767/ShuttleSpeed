@@ -1,0 +1,172 @@
+{% extends "base.html" %}
+{% from "_macros.html" import money, range_form, status_badge, empty_state %}
+{% set span = period.start.strftime('%d %b') ~ ' – ' ~ period.end.strftime('%d %b %Y') %}
+{% set range_args = {'from': period.start.isoformat(), 'to': period.end.isoformat()} %}
+{% block title %}This period{% endblock %}
+{% block heading %}Settlement, {{ span }}{% endblock %}
+{% block lede %}{% if trips_total %}What each vehicle is owed for these days, and which rule decided it.{% endif %}{% endblock %}
+{% block actions %}{% if trips_total %}{{ range_form(period, 'main.dashboard') }}{% endif %}{% endblock %}
+{% block content %}
+{% if trips_total == 0 %}
+<section class="panel">
+  {% call empty_state("Nothing to settle yet",
+       "Payouts are worked out from the trip export. Upload the files in this order, and this page fills in by itself:") %}
+  <ol>
+    <li>Vehicle configuration: <span class="muted">Payment File → Raw File or Sheet2</span></li>
+    <li>Trip data: <span class="muted">Trip Wise Data → admin-trips</span></li>
+    <li>Revenue, if you have it: <span class="muted">Time Wise Data → admin-revenue</span></li>
+  </ol>
+  {% endcall %}
+  <div class="panel-foot"><span class="start muted">Re-uploading a file updates trips instead of duplicating them.</span><a class="btn btn-primary" href="{{ url_for('trips.uploads') }}">Upload files</a></div>
+</section>
+{% else %}
+{% set t = period.totals %}
+
+{# ---- headline: the amount owed, and how it is made up ---- #}
+<section class="panel" aria-labelledby="net-label">
+  <div class="summary">
+    <div class="summary-lead">
+      <div class="label" id="net-label">Net payable to vehicles</div>
+      <div class="figure">{{ money(t.total) }}</div>
+      <p class="context">{{ t.vehicles|length }} vehicles ran {{ t.trips|inr }} billable trips and carried {{ t.passengers|inr }} passengers.{% if period.excluded %} {{ period.excluded }} trip{{ 's' if period.excluded != 1 }} marked no payment.{% endif %}</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="{{ url_for('main.payment_report', **range_args) }}">Open payment report</a>
+        <a class="btn btn-secondary" href="{{ url_for('main.payment_export', **range_args) }}">Download Excel</a>
+      </div>
+    </div>
+    <dl class="ledger">
+      <div><dt>Fixed amounts<small>{{ mode_counts['FIXED_PAIR'] }} fixed-pair days{% if mode_counts['HALF_FIXED'] %}, {{ mode_counts['HALF_FIXED'] }} half fixed{% endif %}</small></dt><span class="leader"></span><dd>{{ money(t.fixed) }}</dd></div>
+      <div><dt>Capacity-wise<small>Paid per passenger</small></dt><span class="leader"></span><dd>{{ money(t.capacity) }}</dd></div>
+      <div class="total"><dt>Net payable</dt><span class="leader"></span><dd>{{ money(t.total) }}</dd></div>
+      <div><dt>Paid to vendors<small><a href="{{ url_for('payments.history') }}">Payments and invoices</a></small></dt><span class="leader"></span><dd class="pos">{{ money(balance_total.paid) }}</dd></div>
+      <div><dt>Pending<small><a href="{{ url_for('fleet.vehicles', **range_args) }}">Pay from the vehicle list</a></small></dt><span class="leader"></span><dd>{{ money(balance_total.pending) }}</dd></div>
+      {% if period.has_revenue %}
+      <div><dt>Revenue recorded<small>From the revenue upload</small></dt><span class="leader"></span><dd>{{ money(t.revenue) }}</dd></div>
+      <div><dt>Margin<small>Revenue minus payout</small></dt><span class="leader"></span><dd class="{{ 'pos' if period.margin >= 0 else 'neg' }}">{{ '−' if period.margin < 0 }}{{ money(period.margin|abs) }}</dd></div>
+      {% else %}
+      <div><dt>Revenue<small><a href="{{ url_for('trips.uploads') }}#revenue">Upload the revenue file</a> to see margin</small></dt><span class="leader"></span><dd class="muted">Not uploaded</dd></div>
+      {% endif %}
+    </dl>
+  </div>
+</section>
+
+<div class="split">
+  <section class="panel" aria-labelledby="daily-h">
+    <div class="panel-head">
+      <h2 id="daily-h">Payout by day</h2>
+      <div class="key end"><span><i style="background: var(--brand)"></i>Fixed</span><span><i style="background: var(--capacity-fill)"></i>Capacity-wise</span></div>
+    </div>
+    <div class="panel-body">
+      {% set many = period.dates|length > 14 %}
+      <div class="bars{{ ' bars-many' if many }}" role="img" aria-label="Daily payout, {{ span }}. Highest day {{ money(max_day) }}.">
+        {% for d in period.dates %}
+        <div class="bar" title="{{ d.key.strftime('%a %d %b') }}: ₹{{ d.total|inr }}, {{ d.trips }} trips">
+          {% if not many %}<span class="bar-value">{% if d.total %}₹{{ '%.2f'|format(d.total / 100000) }} L{% else %}<span class="dash">—</span>{% endif %}</span>{% endif %}
+          <span class="bar-track">
+            <i class="fixed" style="height: {{ (100 * d.fixed / max_day)|round(2) }}%"></i>
+            <i class="capacity" style="height: {{ (100 * d.capacity / max_day)|round(2) }}%"></i>
+          </span>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="bars bars-axis{{ ' bars-many' if many }}" aria-hidden="true">
+        {% for d in period.dates %}<span class="bar-label">{{ d.key.strftime('%d') if many else d.key.strftime('%a %d') }}</span>{% endfor %}
+      </div>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="outcome-h">
+    <div class="panel-head"><h2 id="outcome-h">How vehicle-days were settled</h2></div>
+    <div class="panel-body">
+      {% set total_days = period.days|length or 1 %}
+      {% set outcomes = [
+        ('FIXED_PAIR', 'Fixed pair', 'First and last trip took the fixed amount', 'background: var(--brand)'),
+        ('HALF_FIXED', 'Half fixed', 'Only one trip qualified for fixed', 'background: #6f9c88'),
+        ('CAPACITY_DAY', 'Capacity day', 'A Fixed vehicle missed the time windows', ''),
+        ('CAPACITY_VEHICLE', 'Capacity vehicle', 'Paid per passenger on every trip', 'background: var(--capacity-fill)'),
+      ] %}
+      <div class="stack" aria-hidden="true">
+        {% for key, label, _, style in outcomes %}{% if mode_counts[key] %}<i class="{{ 'hatch' if key == 'CAPACITY_DAY' }}" style="width: {{ (100 * mode_counts[key] / total_days)|round(2) }}%; {{ style }}"></i>{% endif %}{% endfor %}
+      </div>
+      <table class="outcomes">
+        <caption class="sr-only">Vehicle-days by settlement outcome</caption>
+        <tbody>
+        {% for key, label, help, style in outcomes %}
+          {% if mode_counts[key] or key != 'HALF_FIXED' %}
+          <tr><td><i class="{{ 'hatch' if key == 'CAPACITY_DAY' }}" style="{{ style }}"></i>{{ label }}<span class="sub muted">{{ help }}</span></td><td>{{ mode_counts[key] }}</td></tr>
+          {% endif %}
+        {% endfor %}
+        <tr><td>Total vehicle-days</td><td>{{ period.days|length }}</td></tr>
+        </tbody>
+      </table>
+      {% if mode_counts['CAPACITY_DAY'] %}
+      <p class="muted small-note">Capacity days are worth a look: a first trip after {{ period.rules.morning_cutoff.strftime('%H:%M') }} or a last trip by {{ period.rules.evening_cutoff.strftime('%H:%M') }} loses the fixed amount. <a href="{{ url_for('trips.ledger', category='capacity', **range_args) }}">See capacity-wise trips</a></p>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+<div class="split split-wide-left">
+  <section class="panel" aria-labelledby="top-h">
+    <div class="panel-head">
+      <h2 id="top-h">Largest payouts</h2>
+      <span class="note">Open a vehicle for its day-by-day statement</span>
+      <a class="btn btn-quiet btn-sm end" href="{{ url_for('main.payment_report', **range_args) }}">All {{ period.vehicles|length }} vehicles</a>
+    </div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th scope="col">Vehicle</th><th scope="col">Paid as</th><th scope="col" class="num">Trips</th><th scope="col" class="num">Fixed</th><th scope="col" class="num">Capacity-wise</th><th scope="col" class="num">Payout</th></tr></thead>
+        <tbody>
+        {% for s in top %}
+          <tr>
+            <td><a class="row-link plate" href="{{ url_for('main.vehicle_statement', number=s.number, **range_args) }}">{{ s.number }}</a><span class="sub">{{ s.vehicle.route_name if s.vehicle and s.vehicle.route_name else ('No route set' if s.vehicle else 'Not configured') }}</span></td>
+            <td>{{ status_badge(s.vehicle.payment_status if s.vehicle else None) }}</td>
+            <td class="num">{{ s.trips }}</td>
+            <td class="num">{{ money(s.fixed) }}</td>
+            <td class="num">{{ money(s.capacity) }}</td>
+            <td class="num strong">{{ money(s.total) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="panel" aria-labelledby="routes-h">
+    <div class="panel-head"><h2 id="routes-h">Routes</h2><span class="note">Payout attributed per trip</span></div>
+    <div class="panel-body">
+      {% set max_route = (period.routes[0].total if period.routes else 0) or 1 %}
+      <ul class="route-list">
+        {% for r in period.routes[:6] %}
+        <li>
+          <span class="strong">{{ r.key }}</span><span class="num strong">{{ money(r.total) }}</span>
+          <span class="meter" aria-hidden="true"><i style="width: {{ (100 * r.total / max_route)|round(1) }}%"></i></span>
+          <small>{{ r.trips }} trips · {{ r.passengers|inr }} passengers · {{ r.vehicles|length }} vehicle{{ 's' if r.vehicles|length != 1 }}</small>
+        </li>
+        {% endfor %}
+      </ul>
+      {% if period.routes|length > 6 %}<p class="small-note"><a href="{{ url_for('fleet.routes', **range_args) }}">All {{ period.routes|length }} routes</a></p>{% endif %}
+    </div>
+  </section>
+</div>
+
+<section class="section" aria-labelledby="data-h">
+  <div class="section-head">
+    <h2 class="section-title" id="data-h">Data on file</h2>
+    <p class="muted">Trips recorded from {{ data_low.strftime('%d %b %Y') if data_low }} to {{ data_high.strftime('%d %b %Y') if data_high }}. <a href="{{ url_for('trips.uploads') }}">Upload files</a></p>
+  </div>
+  {% if recent_uploads %}
+  <div class="panel table-wrap">
+    <table class="table table-dense">
+      <thead><tr><th scope="col">When (UTC)</th><th scope="col">File</th><th scope="col">Result</th><th scope="col">By</th></tr></thead>
+      <tbody>
+      {% for log in recent_uploads %}
+        <tr><td class="nowrap">{{ log.created_at.strftime('%d %b, %H:%M') }}</td><td><span class="strong">{{ log.filename }}</span><span class="sub">{{ log.kind|capitalize }}</span></td><td>{{ log.message }}</td><td class="nowrap">{{ log.user.name if log.user else '—' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

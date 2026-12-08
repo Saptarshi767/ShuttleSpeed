@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, money, empty_state %}
+{% set range_args = {'from': period.start.isoformat(), 'to': period.end.isoformat()} %}
+{% block title %}Routes{% endblock %}
+{% block heading %}Routes{% endblock %}
+{% block lede %}Trips, passengers and payout per route for {{ period.start.strftime('%d %b') }} – {{ period.end.strftime('%d %b %Y') }}. Routes are also created when trips are uploaded.{% endblock %}
+{% block actions %}<a class="btn btn-primary" href="{{ url_for('fleet.route_new') }}">Add a route</a>{% endblock %}
+{% block content %}
+<section class="panel" aria-label="Route list">
+  <form class="filters" method="get">
+    <div class="field grow"><label for="q">Search</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="q" name="q" value="{{ q }}" placeholder="Route name or code" autocomplete="off"></div></div>
+    <button class="btn btn-secondary btn-sm" type="submit">Search</button>
+  </form>
+  {% if not routes %}
+    {% if q %}
+      {{ empty_state("No routes match “" ~ q ~ "”", "Try part of the name, such as one end of the route.", url_for('fleet.routes'), "Show all routes") }}
+    {% else %}
+      {{ empty_state("No routes yet", "They are added automatically from the trip upload. You can also add one by hand.", url_for('fleet.route_new'), "Add a route") }}
+    {% endif %}
+  {% else %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th scope="col">Route</th><th scope="col">Code</th><th scope="col" class="num">Distance</th><th scope="col">Shift</th><th scope="col" class="num">Trips</th><th scope="col" class="num">Passengers</th><th scope="col" class="num">Vehicles</th><th scope="col" class="num">Payout</th>{% if period.has_revenue %}<th scope="col" class="num">Revenue</th>{% endif %}<th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody>
+      {% for r in routes %}
+        {% set s = stats.get(r.name) %}
+        <tr>
+          <td><span class="strong">{{ r.name }}</span>{% if not r.active %} <span class="tag tag-plain">Inactive</span>{% endif %}
+            {% if r.origin or r.destination %}<span class="sub">{{ r.origin or '?' }} → {{ r.destination or '?' }}</span>{% endif %}</td>
+          <td>{% if r.code %}<span class="code">{{ r.code }}</span>{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="num">{{ (r.distance_km|round(1)|string ~ ' km') if r.distance_km is not none else '—' }}</td>
+          <td>{{ r.shift or '—' }}</td>
+          <td class="num">{{ s.trips if s else 0 }}</td>
+          <td class="num">{{ (s.passengers|inr) if s else 0 }}</td>
+          <td class="num">{{ s.vehicles|length if s else 0 }}</td>
+          <td class="num strong">{% if s %}{{ money(s.total) }}{% else %}<span class="dash">—</span>{% endif %}</td>
+          {% if period.has_revenue %}<td class="num">{% if s %}{{ money(s.revenue) }}{% else %}<span class="dash">—</span>{% endif %}</td>{% endif %}
+          <td><div class="actions">
+            {% if s %}<a class="btn btn-quiet btn-sm" href="{{ url_for('trips.ledger', route=r.name, **range_args) }}" aria-label="Trips on {{ r.name }}">Trips</a>{% endif %}
+            <a class="btn btn-quiet btn-sm" href="{{ url_for('fleet.route_edit', route_id=r.id) }}" aria-label="Edit {{ r.name }}">Edit</a>
+          </div></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

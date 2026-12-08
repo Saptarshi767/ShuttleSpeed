@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% from "_macros.html" import money, category_badge, mode_badge, day_strip, strip_legend %}
+{% block title %}Payment rules{% endblock %}
+{% block heading %}Payment rules{% endblock %}
+{% block lede %}The amounts and time windows used to price every vehicle-day. Saving re-prices all reports, past dates included.{% endblock %}
+{% block content %}
+<div class="split split-wide-left">
+  <form method="post" class="panel" novalidate>
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="save">
+    <div class="panel-body">
+      <fieldset class="fields">
+        <legend class="section-title">Fixed vehicles</legend>
+        <div class="field"><label for="default_fixed_amount">Default fixed amount per day</label><div class="money-input"><span>₹</span><input class="input" id="default_fixed_amount" name="default_fixed_amount" value="{{ s.default_fixed_amount }}" inputmode="decimal" aria-describedby="dfa-hint"></div><div class="hint" id="dfa-hint">Covers two trips. Used when a vehicle has no amount of its own.</div></div>
+        <div class="field"><label for="middle_trip_rate">Rate for other trips</label><div class="money-input"><span>₹</span><input class="input" id="middle_trip_rate" name="middle_trip_rate" value="{{ s.middle_trip_rate }}" inputmode="decimal" aria-describedby="mtr-hint"></div><div class="hint" id="mtr-hint">Per passenger, on middle trips and trips outside the windows.</div></div>
+        <div class="field wide"><span class="label" id="range-label">Usual fixed range</span>
+          <div class="range-pair" role="group" aria-labelledby="range-label">
+            <div class="money-input"><span>₹</span><input class="input" name="fixed_amount_min" value="{{ s.fixed_amount_min }}" inputmode="decimal" aria-label="Lowest usual fixed amount"></div>
+            <span class="muted">to</span>
+            <div class="money-input"><span>₹</span><input class="input" name="fixed_amount_max" value="{{ s.fixed_amount_max }}" inputmode="decimal" aria-label="Highest usual fixed amount"></div>
+          </div><div class="hint">Saving a vehicle outside this range shows a warning. It is not blocked.</div></div>
+        <div class="field"><label for="morning_cutoff">First trip must start by</label><input class="input" id="morning_cutoff" name="morning_cutoff" type="time" value="{{ s.morning_cutoff }}" aria-describedby="mc-hint"><div class="hint" id="mc-hint">Later than this, the first trip is paid per passenger.</div></div>
+        <div class="field"><label for="evening_cutoff">Last trip must start after</label><input class="input" id="evening_cutoff" name="evening_cutoff" type="time" value="{{ s.evening_cutoff }}" aria-describedby="ec-hint"><div class="hint" id="ec-hint">At or before this, the last trip is paid per passenger.</div></div>
+        <div class="field wide"><label for="single_anchor_policy">When only one of the two trips qualifies</label>
+          <select class="input" id="single_anchor_policy" name="single_anchor_policy">{% for k, v in billing.POLICY_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if s.single_anchor_policy == k }}>{{ v }}</option>{% endfor %}</select></div>
+      </fieldset>
+
+      <fieldset class="fields fieldset-gap">
+        <legend class="section-title">Capacity and counting</legend>
+        <div class="field"><label for="capacity_vehicle_rate">Rate for capacity vehicles</label><div class="money-input"><span>₹</span><input class="input" id="capacity_vehicle_rate" name="capacity_vehicle_rate" value="{{ s.capacity_vehicle_rate }}" inputmode="decimal"></div><div class="hint">Per passenger, every trip.</div></div>
+        <div class="field"><label for="basis">Count passengers using</label>
+          <select class="input" id="basis" name="basis">{% for k, v in billing.BASIS_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if s.basis == k }}>{{ v }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="large_vehicle_threshold">New vehicles default to capacity above</label><input class="input" id="large_vehicle_threshold" name="large_vehicle_threshold" type="number" min="1" inputmode="numeric" value="{{ s.large_vehicle_threshold }}"><div class="hint">Seats. Applies to vehicles first seen in a trip upload.</div></div>
+        <div class="field"><label for="billable_statuses">Trip statuses that are paid</label><input class="input" id="billable_statuses" name="billable_statuses" value="{{ s.billable_statuses }}" aria-describedby="bs-hint"><div class="hint" id="bs-hint">Comma separated, for example COMPLETED.</div></div>
+        <div class="field wide"><label for="company_name">Company name</label><input class="input" id="company_name" name="company_name" value="{{ s.company_name }}" maxlength="60"><div class="hint">Shown in the navigation and page titles.</div></div>
+      </fieldset>
+    </div>
+    <div class="panel-foot"><span class="start muted">Applies to every report straight away.</span><button class="btn btn-primary" type="submit">Save rules</button></div>
+  </form>
+
+  <aside class="aside-notes" aria-labelledby="plain-h">
+    <h2 class="section-title" id="plain-h">The rules as they stand</h2>
+    <ol class="rule-steps">
+      <li><b>Two trips</b> a day take the fixed amount, {{ money(rules.default_fixed_amount) }} unless the vehicle has its own (usually ₹{{ s.fixed_amount_min|inr }}–₹{{ s.fixed_amount_max|inr }}).</li>
+      <li>On a three-trip day the middle trip is paid {{ money(rules.middle_trip_rate) }} per passenger. On four or more, every middle trip is.</li>
+      <li>A first trip after <b>{{ rules.morning_cutoff.strftime('%H:%M') }}</b> or a last trip up to <b>{{ rules.evening_cutoff.strftime('%H:%M') }}</b> is paid per passenger.</li>
+      <li>If the pair fails rule 3: {{ billing.POLICY_LABELS[rules.single_anchor_policy]|lower }}.</li>
+      <li>Capacity vehicles are paid {{ money(rules.capacity_vehicle_rate) }} per passenger on every trip.</li>
+    </ol>
+    <div class="aside-block" id="mail">
+      <h2 class="section-title">Invoice email</h2>
+      {% if mail.ready %}
+      <p>Invoices are sent from <b>{{ mail.sender }}</b> through {{ mail.host }}.</p>
+      {% else %}
+      <p><span class="tag tag-capacity">Not set up</span> Invoices are saved to <span class="code">instance\outbox</span> instead of being sent.</p>
+      <p class="muted">To send them, create this file on the computer running the app (on a hosted deploy, put the same JSON in the <span class="code">SHUTTLE_MAIL_JSON</span> environment variable). Keep it out of shared folders, as it holds the mail password:</p>
+      <p class="code mail-path">{{ mail.path }}</p>
+      <pre class="mail-sample">{
+  "host": "smtp.gmail.com",
+  "port": 587,
+  "security": "starttls",
+  "username": "accounts@yourcompany.com",
+  "password": "an app password",
+  "from": "{{ s.company_name }} Accounts &lt;accounts@yourcompany.com&gt;",
+  "cc": ""
+}</pre>
+      <p class="muted">The file is read on every send, so no restart is needed.</p>
+      {% endif %}
+    </div>
+  </aside>
+</div>
+
+<form method="post" class="panel" novalidate aria-labelledby="sim-h">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="simulate">
+  <div class="panel-head"><h2 id="sim-h">Try a day</h2><span class="note">Enter start times and passengers to see how the saved rules price them. Nothing is stored.</span></div>
+  <div class="filters">
+    <div class="field"><label for="sim_status">Paid as</label>
+      <select class="input input-sm" id="sim_status" name="sim_status">{% for k, v in billing.PAYMENT_STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if sim_terms and sim_terms.payment_status == k }}>{{ v }}</option>{% endfor %}</select></div>
+    <div class="field"><label for="sim_fixed">Fixed amount</label><div class="money-input"><span>₹</span><input class="input input-sm" id="sim_fixed" name="sim_fixed" value="{{ sim_form.get('sim_fixed', '') }}" placeholder="{{ s.default_fixed_amount }}" inputmode="decimal" style="width: 110px"></div></div>
+    <div class="field"><label for="sim_rate">Rate per passenger</label><div class="money-input"><span>₹</span><input class="input input-sm" id="sim_rate" name="sim_rate" value="{{ sim_form.get('sim_rate', '') }}" placeholder="Default" inputmode="decimal" style="width: 110px"></div></div>
+    <div class="field"><label for="sim_capacity">Seats</label><input class="input input-sm" id="sim_capacity" name="sim_capacity" type="number" min="1" inputmode="numeric" value="{{ sim_form.get('sim_capacity', '25') }}" style="width: 90px"></div>
+    <button class="btn btn-primary btn-sm" type="submit">Price this day</button>
+  </div>
+  {% if sim_result %}
+  <div class="day sim-day">
+    <div class="day-head">
+      {{ mode_badge(sim_result.mode) }}
+      <span class="rule-note">{{ sim_result.note }}</span>
+      <span class="day-total">{{ money(sim_result.total, 2) }}</span>
+    </div>
+    {% set fixed_sim = not sim_terms or sim_terms.payment_status == 'FIXED' %}
+    {{ day_strip(sim_result.lines, rules, fixed_sim) }}
+    {{ strip_legend(rules, fixed_sim) }}
+  </div>
+  {% endif %}
+  <div class="table-wrap">
+    <table class="table table-dense">
+      <thead><tr><th scope="col" style="width: 150px">Start time</th><th scope="col" style="width: 130px">Passengers</th><th scope="col">Category</th><th scope="col">Rule applied</th><th scope="col" class="num">Amount</th></tr></thead>
+      <tbody>
+      {% set lines_by_key = {} %}
+      {% if sim_result %}{% for l in sim_result.lines %}{% set _ = lines_by_key.update({l.key: l}) %}{% endfor %}{% endif %}
+      {% for t, p in sim_rows %}
+        {% set line = lines_by_key.get(loop.index0) %}
+        <tr>
+          <td><input class="input input-sm" type="time" name="sim_time_{{ loop.index0 }}" value="{{ t }}" aria-label="Trip {{ loop.index }} start time"></td>
+          <td><input class="input input-sm" type="number" min="0" inputmode="numeric" name="sim_pax_{{ loop.index0 }}" value="{{ p }}" aria-label="Trip {{ loop.index }} passengers"></td>
+          <td>{% if line %}{{ category_badge(line) }}{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="muted">{{ line.reason if line else '' }}</td>
+          <td class="num strong">{{ money(line.amount, 2) if line else '' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</form>
+{% endblock %}

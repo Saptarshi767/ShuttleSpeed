@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, money, empty_state %}
+{% block title %}Payments{% endblock %}
+{% block heading %}Payments{% endblock %}
+{% block lede %}Every payout recorded, with its invoice and whether it reached the vendor.{% endblock %}
+{% block content %}
+<section class="panel" aria-label="Payments">
+  <form class="filters" method="get">
+    <div class="field grow"><label for="q">Vehicle</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="q" name="q" value="{{ q }}" placeholder="WB19…" autocomplete="off"></div></div>
+    <div class="field"><label for="show">Show</label>
+      <select class="input input-sm" id="show" name="show">
+        <option value="active" {{ 'selected' if show == 'active' }}>Payments</option>
+        <option value="void" {{ 'selected' if show == 'void' }}>Voided only</option>
+        <option value="all" {{ 'selected' if show == 'all' }}>Everything</option>
+      </select></div>
+    <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+  </form>
+  {% if payments %}
+  <div class="inline-stats"><span><b>{{ payments|length }}</b> shown</span><span>Paid <b class="pos">{{ money(total, 2) }}</b></span></div>
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th scope="col">Invoice</th><th scope="col">Paid on</th><th scope="col">Vehicle and vendor</th><th scope="col">Days</th><th scope="col" class="num">Amount</th><th scope="col">Invoice email</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody>
+      {% for p in payments %}
+        <tr class="{{ 'is-excluded' if p.is_void }}">
+          <td><a class="row-link code" href="{{ url_for('payments.detail', payment_id=p.id) }}">{{ p.invoice_no }}</a>{% if p.is_void %} <span class="tag tag-danger">Void</span>{% endif %}<span class="sub">{{ p.reference or 'No reference' }}</span></td>
+          <td class="nowrap">{{ p.paid_on.strftime('%d %b %Y') }}</td>
+          <td><span class="plate">{{ p.vehicle_number }}</span><span class="sub">{{ p.vendor_name or 'No vendor name' }}</span></td>
+          <td class="nowrap">{{ p.period_start.strftime('%d %b') }} – {{ p.period_end.strftime('%d %b') }}<span class="sub">{{ p.days|length }} day{{ 's' if p.days|length != 1 }}</span></td>
+          <td class="num strong amount">{{ money(p.amount, 2) }}</td>
+          <td>{% if p.email_status == 'sent' %}<span class="tag tag-fixed">Emailed</span>{% elif p.email_status == 'failed' %}<span class="tag tag-danger">Failed</span>{% else %}<span class="tag tag-capacity">{{ p.email_label }}</span>{% endif %}</td>
+          <td><div class="actions"><a class="btn btn-quiet btn-sm" href="{{ url_for('payments.invoice', payment_id=p.id) }}" target="_blank" rel="noopener" aria-label="Invoice PDF {{ p.invoice_no }}">PDF</a><a class="btn btn-quiet btn-sm" href="{{ url_for('payments.detail', payment_id=p.id) }}">Open</a></div></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    {{ empty_state("No payments yet" if not q else "No payments for " ~ q,
+         "Pay a vehicle from the Vehicles list or its statement. Each payment creates an invoice here.",
+         url_for('fleet.vehicles'), "Go to vehicles") }}
+  {% endif %}
+</section>
+{% endblock %}

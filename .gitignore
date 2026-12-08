@@ -1,0 +1,20 @@
+# local data and secrets: never commit
+instance/
+*.db
+*.sqlite3
+.env
+mail.json
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.hypothesis/
+
+# editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

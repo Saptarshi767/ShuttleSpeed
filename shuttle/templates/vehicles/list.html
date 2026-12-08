@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, money, status_badge, empty_state, range_form %}
+{% set range_args = {'from': period.start.isoformat(), 'to': period.end.isoformat()} %}
+{% block title %}Vehicles{% endblock %}
+{% block heading %}Vehicles{% endblock %}
+{% block lede %}{{ counts['FIXED'] }} paid fixed, {{ counts['CAPACITY'] }} paid by capacity. Fixed vehicles get ₹{{ settings.fixed_amount_min|inr }}–₹{{ settings.fixed_amount_max|inr }} a day for two trips (₹{{ settings.default_fixed_amount|inr }} if not set) and ₹{{ settings.middle_trip_rate }} per passenger on the rest. Capacity vehicles get ₹{{ settings.capacity_vehicle_rate }} per passenger on every trip.{% endblock %}
+{% block actions %}
+{{ range_form(period, 'fleet.vehicles', {'q': q, 'status': status}) }}
+<a class="btn btn-secondary" href="{{ url_for('trips.uploads') }}#vehicles">Import from Excel</a>
+<a class="btn btn-primary" href="{{ url_for('fleet.vehicle_new') }}">Add a vehicle</a>
+{% endblock %}
+{% block content %}
+<section class="panel" aria-label="Vehicle list">
+  <form class="filters" method="get">
+    <div class="field grow"><label for="q">Search</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="q" name="q" value="{{ q }}" placeholder="Number, route or fleet partner" autocomplete="off"></div></div>
+    <div class="field"><span class="label" id="status-label">Paid as</span>
+      <div class="segmented" role="group" aria-labelledby="status-label">
+        <a href="{{ url_for('fleet.vehicles', q=q, **range_args) }}" {% if not status %}aria-current="true"{% endif %}>All<small>{{ counts['all'] }}</small></a>
+        <a href="{{ url_for('fleet.vehicles', q=q, status='FIXED', **range_args) }}" {% if status == 'FIXED' %}aria-current="true"{% endif %}>Fixed<small>{{ counts['FIXED'] }}</small></a>
+        <a href="{{ url_for('fleet.vehicles', q=q, status='CAPACITY', **range_args) }}" {% if status == 'CAPACITY' %}aria-current="true"{% endif %}>Capacity<small>{{ counts['CAPACITY'] }}</small></a>
+      </div>
+    </div>
+    {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+    <input type="hidden" name="from" value="{{ period.start.isoformat() }}"><input type="hidden" name="to" value="{{ period.end.isoformat() }}">
+    <button class="btn btn-secondary btn-sm" type="submit">Search</button>
+  </form>
+
+  <form id="bulk-form" method="post" action="{{ url_for('fleet.vehicle_bulk') }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="bulk" id="bulk-bar" aria-live="polite">
+      <b id="bulk-count">0 selected</b>
+      <label class="sr-only" for="bulk-status">Payment status</label>
+      <select class="input input-sm" id="bulk-status" name="payment_status" style="width: auto">
+        <option value="">Keep payment status</option>
+        <option value="FIXED">Change to fixed</option>
+        <option value="CAPACITY">Change to capacity</option>
+      </select>
+      <div class="money-input" style="width: 160px"><span>₹</span><input class="input input-sm" name="fixed_amount" inputmode="decimal" placeholder="Fixed / day" aria-label="Fixed amount per day"></div>
+      <div class="money-input" style="width: 160px"><span>₹</span><input class="input input-sm" name="seat_rate" inputmode="decimal" placeholder="Rate / passenger" aria-label="Rate per passenger"></div>
+      <button class="btn btn-primary btn-sm" type="submit">Apply to selected</button>
+    </div>
+  </form>
+
+  {% if not vehicles %}
+    {% if q or status %}
+      {{ empty_state("No vehicles match", "Nothing matches “" ~ q ~ "”" if q else "No vehicles have this payment status yet.", url_for('fleet.vehicles'), "Show all vehicles") }}
+    {% else %}
+      {{ empty_state("No vehicles configured", "Import the vehicle sheet (Payment File → Raw File or Sheet2), or add vehicles one at a time. Vehicles also appear when trips are uploaded, with default terms.", url_for('trips.uploads') ~ '#vehicles', "Import vehicles") }}
+    {% endif %}
+  {% else %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead>
+        <tr>
+          <th scope="col" style="width: 40px"><input type="checkbox" id="select-all" aria-label="Select all vehicles shown"></th>
+          <th scope="col">Vehicle</th>
+          <th scope="col" class="num">Seats</th>
+          <th scope="col">Route</th>
+          <th scope="col">Paid as</th>
+          <th scope="col" class="num">Fixed / day</th>
+          <th scope="col" class="num">Per passenger</th>
+          <th scope="col" class="num">Trips</th>
+          <th scope="col" class="num">Payout <span class="sr-only">{{ period.start.strftime('%d %b') }} to {{ period.end.strftime('%d %b') }}</span></th>
+          <th scope="col" class="num">Paid</th>
+          <th scope="col" class="num">Pending</th>
+          <th scope="col"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for v in vehicles %}
+        {% set s = stats.get(v.number) %}
+        <tr>
+          <td><input type="checkbox" class="row-check" name="ids" value="{{ v.id }}" form="bulk-form" aria-label="Select {{ v.number }}"></td>
+          <td>
+            <a class="row-link plate" href="{{ url_for('fleet.vehicle_edit', vehicle_id=v.id) }}">{{ v.number }}</a>
+            {% if not v.active %} <span class="tag tag-plain">Inactive</span>{% endif %}
+            {% if v.fleet_partner or v.remark %}<span class="sub">{{ v.fleet_partner or '' }}{% if v.fleet_partner and v.remark %} · {% endif %}{{ v.remark or '' }}</span>{% endif %}
+            {% if not v.vendor_email %}<span class="sub no-email">No vendor email</span>{% endif %}
+          </td>
+          <td class="num">{{ v.capacity or '—' }}</td>
+          <td>{{ v.route_name or '—' }}</td>
+          <td>{{ status_badge(v.payment_status) }}</td>
+          <td class="num">{% if v.payment_status == 'FIXED' %}{{ money(v.fixed_amount if v.fixed_amount is not none else settings.default_fixed_amount|float) }}{% if v.fixed_amount is none %}<span class="sub">default</span>{% endif %}{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="num">
+            {% if v.seat_rate is not none %}{{ money(v.seat_rate) }}
+            {% else %}{{ money((settings.middle_trip_rate if v.payment_status == 'FIXED' else settings.capacity_vehicle_rate)|float) }}<span class="sub">default</span>{% endif %}
+          </td>
+          {% set b = balances.get(v.number) %}
+          <td class="num">{{ s.trips if s else 0 }}</td>
+          <td class="num strong">{% if s %}<a href="{{ url_for('main.vehicle_statement', number=v.number, **range_args) }}">{{ money(b.payout if b else s.total) }}</a>{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="num">{% if b and b.paid %}<span class="pos">{{ money(b.paid) }}</span>{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="num">{% if b and b.pending %}<span class="strong">{{ money(b.pending) }}</span>{% elif b and b.paid %}<span class="tag tag-fixed">Settled</span>{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td><div class="actions">
+            {% if b and b.pending %}<a class="btn btn-primary btn-sm" href="{{ url_for('payments.new', vehicle=v.number, **range_args) }}" aria-label="Pay {{ v.number }} {{ money(b.pending) }}">Pay</a>{% endif %}
+            <a class="btn btn-quiet btn-sm" href="{{ url_for('fleet.vehicle_edit', vehicle_id=v.id) }}" aria-label="Edit {{ v.number }}">Edit</a>
+          </div></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="pager"><span>{{ period.start.strftime('%d %b') }} – {{ period.end.strftime('%d %b %Y') }}: paid <b class="pos">{{ money(balance_total.paid) }}</b>, pending <b class="strong">{{ money(balance_total.pending) }}</b>. Pay covers only the pending days in these dates.</span><a href="{{ url_for('payments.history') }}">All payments</a></div>
+  {% endif %}
+</section>
+{% endblock %}

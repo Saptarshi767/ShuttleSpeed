@@ -1,0 +1,280 @@
+from __future__ import annotations
+
+from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from flask_login import login_required
+from sqlalchemy import or_
+
+from .. import billing, payments
+from ..extensions import db
+from ..importers import clean_vehicle, split_route, to_float, to_int
+from ..models import Payment, Route, Trip, Vehicle, get_settings
+from ..reports import build_period, resolve_range
+from ..security import admin_required, normalize_email, normalize_phone
+
+bp = Blueprint("fleet", __name__)
+
+
+# --------------------------------------------------------------------------- vehicles
+
+
+@bp.route("/vehicles")
+@login_required
+def vehicles():
+    start, end = resolve_range(request.args)
+    q = (request.args.get("q") or "").strip()
+    status = request.args.get("status") or ""
+    query = Vehicle.query
+    if q:
+        like = f"%{q}%"
+        query = query.filter(or_(Vehicle.number.ilike(like.replace(" ", "")), Vehicle.route_name.ilike(like),
+                                 Vehicle.fleet_partner.ilike(like)))
+    if status in billing.PAYMENT_STATUSES:
+        query = query.filter(Vehicle.payment_status == status)
+    items = query.order_by(Vehicle.number).all()
+    period = build_period(start, end)
+    stats = {s.number: s for s in period.vehicles}
+    balances, balance_total = payments.balances(period)
+    counts = {
+        "all": Vehicle.query.count(),
+        billing.FIXED: Vehicle.query.filter_by(payment_status=billing.FIXED).count(),
+        billing.CAPACITY: Vehicle.query.filter_by(payment_status=billing.CAPACITY).count(),
+    }
+    return render_template("vehicles/list.html", vehicles=items, stats=stats, period=period,
+                           q=q, status=status, counts=counts, settings=get_settings(),
+                           balances=balances, balance_total=balance_total)
+
+
+def _vehicle_from_form(vehicle: Vehicle, form) -> list[str]:
+    errors = []
+    number = clean_vehicle(form.get("number"))
+    if not number:
+        errors.append("Enter the vehicle number.")
+    else:
+        clash = Vehicle.query.filter(Vehicle.number == number).first()
+        if clash and clash.id != vehicle.id:
+            errors.append(f"Vehicle {number} already exists.")
+    capacity = to_int(form.get("capacity"))
+    if capacity is None or not 1 <= capacity <= 100:
+        errors.append("Capacity must be a number of seats between 1 and 100.")
+    status = form.get("payment_status")
+    if status not in billing.PAYMENT_STATUSES:
+        errors.append("Choose a payment status.")
+    fixed_raw, rate_raw = form.get("fixed_amount"), form.get("seat_rate")
+    fixed = to_float(fixed_raw)
+    rate = to_float(rate_raw)
+    if fixed_raw and (fixed is None or fixed < 0):
+        errors.append("Fixed amount must be a positive number of rupees.")
+    if rate_raw and (rate is None or rate < 0):
+        errors.append("Per-passenger rate must be a positive number of rupees.")
+    email_raw = (form.get("vendor_email") or "").strip()
+    phone_raw = (form.get("vendor_phone") or "").strip()
+    email = normalize_email(email_raw) if email_raw else None
+    phone = normalize_phone(phone_raw) if phone_raw else None
+    if email_raw and not email:
+        errors.append("Enter a valid vendor email address, e.g. accounts@vendor.com.")
+    if phone_raw and not phone:
+        errors.append("Enter a valid vendor phone number (10 digits).")
+    if number and vehicle.id and number != vehicle.number and Payment.query.filter_by(vehicle_number=vehicle.number).first():
+        errors.append(f"{vehicle.number} already has payments, so its number cannot be changed.")
+    if errors:
+        return errors
+    vehicle.vendor_email = email
+    vehicle.vendor_phone = phone
+    vehicle.number = number
+    vehicle.capacity = capacity
+    vehicle.route_name = (form.get("route_name") or "").strip() or None
+    vehicle.payment_status = status
+    vehicle.fixed_amount = fixed
+    vehicle.seat_rate = rate
+    vehicle.fleet_partner = (form.get("fleet_partner") or "").strip() or None
+    vehicle.remark = (form.get("remark") or "").strip() or None
+    vehicle.active = bool(form.get("active"))
+    return []
+
+
+def _fixed_range_warning(vehicle: Vehicle) -> None:
+    if vehicle.payment_status != billing.FIXED or vehicle.fixed_amount is None:
+        return
+    s = get_settings()
+    low, high = float(s["fixed_amount_min"]), float(s["fixed_amount_max"])
+    if not low <= vehicle.fixed_amount <= high:
+        flash(f"Note: fixed amount \u20b9{vehicle.fixed_amount:,.0f} is outside the usual "
+              f"\u20b9{low:,.0f} \u2013 \u20b9{high:,.0f} range.", "warning")
+
+
+@bp.route("/vehicles/new", methods=["GET", "POST"])
+@login_required
+def vehicle_new():
+    vehicle = Vehicle(payment_status=billing.FIXED, active=True)
+    if request.method == "POST":
+        errors = _vehicle_from_form(vehicle, request.form)
+        if not errors:
+            db.session.add(vehicle)
+            db.session.commit()
+            _fixed_range_warning(vehicle)
+            flash(f"Vehicle {vehicle.number} added.", "success")
+            return redirect(url_for("fleet.vehicles"))
+        for e in errors:
+            flash(e, "error")
+    return _vehicle_form(vehicle, is_new=True)
+
+
+@bp.route("/vehicles/<int:vehicle_id>/edit", methods=["GET", "POST"])
+@login_required
+def vehicle_edit(vehicle_id: int):
+    vehicle = db.session.get(Vehicle, vehicle_id) or abort(404)
+    old_number = vehicle.number
+    if request.method == "POST":
+        errors = _vehicle_from_form(vehicle, request.form)
+        if not errors:
+            if vehicle.number != old_number:
+                Trip.query.filter_by(vehicle_number=old_number).update({"vehicle_number": vehicle.number})
+            db.session.commit()
+            _fixed_range_warning(vehicle)
+            flash(f"Vehicle {vehicle.number} saved.", "success")
+            return redirect(url_for("fleet.vehicles"))
+        db.session.rollback()
+        for e in errors:
+            flash(e, "error")
+    return _vehicle_form(vehicle, is_new=False)
+
+
+def _vehicle_form(vehicle: Vehicle, is_new: bool):
+    settings = get_settings()
+    form = request.form if request.method == "POST" else None
+    trip_count = 0 if is_new else Trip.query.filter_by(vehicle_number=vehicle.number).count()
+    return render_template("vehicles/form.html", vehicle=vehicle, is_new=is_new, form=form,
+                           routes=Route.query.order_by(Route.name).all(), settings=settings,
+                           trip_count=trip_count)
+
+
+@bp.route("/vehicles/<int:vehicle_id>/delete", methods=["POST"])
+@admin_required
+def vehicle_delete(vehicle_id: int):
+    vehicle = db.session.get(Vehicle, vehicle_id) or abort(404)
+    db.session.delete(vehicle)
+    db.session.commit()
+    flash(f"Vehicle {vehicle.number} removed from configuration. Its trips are kept and will use default rules.", "info")
+    return redirect(url_for("fleet.vehicles"))
+
+
+@bp.route("/vehicles/bulk", methods=["POST"])
+@login_required
+def vehicle_bulk():
+    ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()]
+    status = request.form.get("payment_status")
+    fixed = to_float(request.form.get("fixed_amount"))
+    rate_raw = request.form.get("seat_rate")
+    rate = to_float(rate_raw)
+    if not ids:
+        flash("Select at least one vehicle.", "error")
+        return redirect(request.referrer or url_for("fleet.vehicles"))
+    if status not in billing.PAYMENT_STATUSES and fixed is None and rate is None:
+        flash("Choose a payment status, fixed amount or rate to apply.", "error")
+        return redirect(url_for("fleet.vehicles"))
+    count = 0
+    for vehicle in Vehicle.query.filter(Vehicle.id.in_(ids)).all():
+        if status in billing.PAYMENT_STATUSES:
+            vehicle.payment_status = status
+        if fixed is not None and fixed >= 0:
+            vehicle.fixed_amount = fixed
+        if rate is not None and rate >= 0:
+            vehicle.seat_rate = rate
+        count += 1
+    db.session.commit()
+    flash(f"Updated {count} vehicle(s).", "success")
+    return redirect(url_for("fleet.vehicles"))
+
+
+# --------------------------------------------------------------------------- routes
+
+
+@bp.route("/routes")
+@login_required
+def routes():
+    start, end = resolve_range(request.args)
+    q = (request.args.get("q") or "").strip()
+    query = Route.query
+    if q:
+        like = f"%{q}%"
+        query = query.filter(or_(Route.name.ilike(like), Route.code.ilike(like)))
+    items = query.order_by(Route.code.is_(None), Route.code, Route.name).all()
+    period = build_period(start, end)
+    stats = {b.key: b for b in period.routes}
+    return render_template("routes/list.html", routes=items, stats=stats, period=period, q=q)
+
+
+def _route_from_form(route: Route, form) -> list[str]:
+    errors = []
+    name = (form.get("name") or "").strip()
+    code = (form.get("code") or "").strip().upper() or None
+    if not name:
+        errors.append("Enter the route name.")
+    else:
+        clash = Route.query.filter(Route.name == name).first()
+        if clash and clash.id != route.id:
+            errors.append("A route with that name already exists.")
+    if code:
+        clash = Route.query.filter(Route.code == code).first()
+        if clash and clash.id != route.id:
+            errors.append(f"Route code {code} is already used.")
+    distance_raw = form.get("distance_km")
+    distance = to_float(distance_raw)
+    if distance_raw and (distance is None or distance < 0):
+        errors.append("Distance must be a positive number of kilometres.")
+    shift = form.get("shift") or None
+    if shift and shift not in Route.SHIFTS:
+        errors.append("Choose a valid shift.")
+    if errors:
+        return errors
+    origin, destination = split_route(name)
+    route.name, route.code = name, code
+    route.origin = (form.get("origin") or "").strip() or origin
+    route.destination = (form.get("destination") or "").strip() or destination
+    route.distance_km, route.shift = distance, shift
+    route.active = bool(form.get("active"))
+    return []
+
+
+@bp.route("/routes/new", methods=["GET", "POST"])
+@login_required
+def route_new():
+    route = Route(active=True)
+    if request.method == "POST":
+        errors = _route_from_form(route, request.form)
+        if not errors:
+            db.session.add(route)
+            db.session.commit()
+            flash(f"Route {route.name} added.", "success")
+            return redirect(url_for("fleet.routes"))
+        for e in errors:
+            flash(e, "error")
+    return render_template("routes/form.html", route=route, is_new=True,
+                           form=request.form if request.method == "POST" else None)
+
+
+@bp.route("/routes/<int:route_id>/edit", methods=["GET", "POST"])
+@login_required
+def route_edit(route_id: int):
+    route = db.session.get(Route, route_id) or abort(404)
+    if request.method == "POST":
+        errors = _route_from_form(route, request.form)
+        if not errors:
+            db.session.commit()
+            flash(f"Route {route.name} saved.", "success")
+            return redirect(url_for("fleet.routes"))
+        db.session.rollback()
+        for e in errors:
+            flash(e, "error")
+    return render_template("routes/form.html", route=route, is_new=False,
+                           form=request.form if request.method == "POST" else None)
+
+
+@bp.route("/routes/<int:route_id>/delete", methods=["POST"])
+@admin_required
+def route_delete(route_id: int):
+    route = db.session.get(Route, route_id) or abort(404)
+    db.session.delete(route)
+    db.session.commit()
+    flash(f"Route {route.name} deleted. Trips keep their route name.", "info")
+    return redirect(url_for("fleet.routes"))

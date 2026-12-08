@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, money, category_badge, empty_state %}
+{% set range_args = {'from': period.start.isoformat(), 'to': period.end.isoformat()} %}
+{% set base_args = {'from': period.start.isoformat(), 'to': period.end.isoformat(), 'vehicle': vehicle_q, 'route': route_q, 'category': category} %}
+{% block title %}Trip ledger{% endblock %}
+{% block heading %}Trip ledger{% endblock %}
+{% block lede %}Every trip, the rule that priced it and whether it is paid. Mark a trip "no pay" before its day is paid; paid days are locked so they always match the invoice.{% endblock %}
+{% block actions %}
+<a class="btn btn-secondary" href="{{ url_for('trips.uploads') }}#trips">Upload trips</a>
+<a class="btn btn-primary" href="{{ url_for('trips.trip_new') }}">Add a trip</a>
+{% endblock %}
+{% block content %}
+<section class="panel" aria-label="Trips">
+  <form class="filters" method="get">
+    <div class="field"><label for="from">From</label><input class="input input-sm" type="date" id="from" name="from" value="{{ period.start.isoformat() }}"></div>
+    <div class="field"><label for="to">To</label><input class="input input-sm" type="date" id="to" name="to" value="{{ period.end.isoformat() }}"></div>
+    <div class="field"><label for="vehicle">Vehicle</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="vehicle" name="vehicle" value="{{ vehicle_q }}" placeholder="WB19…" autocomplete="off"></div></div>
+    <div class="field grow"><label for="route">Route</label><input class="input input-sm" id="route" name="route" list="route-options" value="{{ route_q }}" placeholder="Any route">
+      <datalist id="route-options">{% for r in routes %}<option value="{{ r }}">{% endfor %}</datalist></div>
+    <div class="field"><label for="category">Show</label>
+      <select class="input input-sm" id="category" name="category">
+        <option value="">All trips</option>
+        {% for k, v in categories.items() %}<option value="{{ k }}" {{ 'selected' if category == k }}>{{ v }}</option>{% endfor %}
+      </select></div>
+    <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+  </form>
+  <div class="inline-stats">
+    <span><b>{{ count|inr }}</b> trip{{ 's' if count != 1 }}</span>
+    <span>Amount on these trips <b>{{ money(total_amount, 2) }}</b></span>
+    <span class="muted">Fixed amounts are split half to the morning trip and half to the evening trip.</span>
+  </div>
+  {% if not rows %}
+    {% if vehicle_q or route_q or category %}
+      {{ empty_state("No trips match these filters", "Clear the vehicle, route or category filter, or widen the dates.", url_for('trips.ledger', **range_args), "Clear filters") }}
+    {% else %}
+      {{ empty_state("No trips in these dates", "Upload the admin-trips export, or add a trip by hand.", url_for('trips.uploads') ~ '#trips', "Upload trips") }}
+    {% endif %}
+  {% else %}
+  <div class="table-scroll">
+    <table class="table table-dense">
+      <thead><tr><th scope="col">Date</th><th scope="col">Start</th><th scope="col">Vehicle</th><th scope="col">Trip and route</th><th scope="col" class="num">Booked</th>{% if period.has_revenue %}<th scope="col" class="num">Revenue</th>{% endif %}<th scope="col">Category</th><th scope="col">Rule applied</th><th scope="col" class="num">Amount</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+      <tbody>
+      {% for trip, line, calc in rows %}
+        <tr class="{{ 'is-excluded' if trip.excluded }}">
+          <td class="nowrap">{{ trip.trip_date.strftime('%d %b') }}<span class="sub">{{ trip.trip_date.strftime('%a') }}</span></td>
+          <td class="strong mono-num">{{ trip.trip_time.strftime('%H:%M') }}</td>
+          <td><a class="row-link plate" href="{{ url_for('main.vehicle_statement', number=trip.vehicle_number, **range_args) }}">{{ trip.vehicle_number }}</a>{% if calc %}<span class="sub">{{ calc.result.billable_trips }} trip{{ 's' if calc.result.billable_trips != 1 }} that day</span>{% endif %}</td>
+          <td><span class="code">{{ trip.trip_code }}</span><span class="sub">{{ trip.route_name or 'No route' }}</span></td>
+          <td class="num">{{ trip.seats_booked }}{% if trip.seat_capacity %}<span class="muted"> / {{ trip.seat_capacity }}</span>{% endif %}</td>
+          {% if period.has_revenue %}<td class="num">{{ money(trip.revenue) }}</td>{% endif %}
+          <td>{{ category_badge(line) }}{% if not line %}<span class="sub">{{ trip.status|capitalize }}</span>{% endif %}</td>
+          <td class="muted" style="max-width: 360px">{{ line.reason if line else 'Trip status is not in the billable list' }}{% if trip.remark and not trip.excluded %}<span class="sub">Note: {{ trip.remark }}</span>{% endif %}</td>
+          {% set hit = paid.get((trip.vehicle_number, trip.trip_date)) %}
+          <td class="num strong amount">{{ money(line.amount, 2) if line else '—' }}
+            {% if hit %}<span class="sub"><a class="tag tag-fixed tag-link" href="{{ url_for('payments.detail', payment_id=hit.payment.id) }}">Paid · {{ hit.payment.invoice_no }}</a></span>
+            {% elif line and line.amount > 0 %}<span class="sub"><span class="tag tag-capacity">Pending</span></span>{% endif %}</td>
+          <td>
+            <div class="actions">
+              {% if hit %}
+              <span class="locked-note" title="Paid on {{ hit.payment.invoice_no }}. An administrator can void the payment to change these trips.">Locked</span>
+              <a class="btn btn-quiet btn-sm" href="{{ url_for('trips.trip_edit', trip_id=trip.id) }}" aria-label="View trip {{ trip.trip_code }}">View</a>
+              {% else %}
+              <details class="pop">
+                <summary class="btn btn-secondary btn-sm">{{ 'No pay' if not trip.excluded else 'Include' }}</summary>
+                <form class="pop-body" method="post" action="{{ url_for('trips.toggle_exclude', trip_id=trip.id) }}">
+                  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                  <input type="hidden" name="next" value="{{ request.full_path }}">
+                  {% if not trip.excluded %}
+                  <p>Pay nothing for {{ trip.vehicle_number }} at {{ trip.trip_time.strftime('%H:%M') }}. The other trips that day are re-priced, and the day's pending amount drops to match.</p>
+                  <label class="sr-only" for="reason-{{ trip.id }}">Reason</label>
+                  <input class="input input-sm" id="reason-{{ trip.id }}" name="remark" placeholder="Reason, e.g. vehicle reported late">
+                  <button class="btn btn-danger btn-sm" type="submit">Mark no payment</button>
+                  {% else %}
+                  <p>Include this trip in payment again? The day is re-priced with it.</p>
+                  <button class="btn btn-primary btn-sm" type="submit">Include trip</button>
+                  {% endif %}
+                </form>
+              </details>
+              <a class="btn btn-quiet btn-sm" href="{{ url_for('trips.trip_edit', trip_id=trip.id) }}" aria-label="Edit trip {{ trip.trip_code }}">Edit</a>
+              {% endif %}
+            </div>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if pages > 1 %}
+  <nav class="pager" aria-label="Pages">
+    <span>Page {{ page }} of {{ pages }} · 100 trips per page</span>
+    <span class="actions">
+      {% if page > 1 %}<a class="btn btn-secondary btn-sm" href="{{ url_for('trips.ledger', page=page-1, **base_args) }}">Previous</a>{% endif %}
+      {% if page < pages %}<a class="btn btn-secondary btn-sm" href="{{ url_for('trips.ledger', page=page+1, **base_args) }}">Next</a>{% endif %}
+    </span>
+  </nav>
+  {% endif %}
+  {% endif %}
+</section>
+{% endblock %}

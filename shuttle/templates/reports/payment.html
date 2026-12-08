@@ -1,0 +1,121 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, money, status_badge, empty_state %}
+{% set range_args = {'from': period.start.isoformat(), 'to': period.end.isoformat()} %}
+{% set args = {'from': period.start.isoformat(), 'to': period.end.isoformat(), 'q': q, 'status': status or ''} %}
+{% block title %}Payment report{% endblock %}
+{% block heading %}Payment report{% endblock %}
+{% block lede %}Vehicle by day, {{ period.start.strftime('%d %b') }} – {{ period.end.strftime('%d %b %Y') }}. The Excel file has the same figures plus a trip-by-trip audit sheet.{% endblock %}
+{% block actions %}
+<button class="btn btn-secondary" type="button" data-print>Print</button>
+<a class="btn btn-primary" href="{{ url_for('main.payment_export', **args) }}">Download Excel</a>
+{% endblock %}
+{% block content %}
+{% set t = period.totals %}
+<section class="panel" aria-label="Payment matrix">
+  <form class="filters" method="get">
+    <div class="field"><label for="from">From</label><input class="input input-sm" type="date" id="from" name="from" value="{{ period.start.isoformat() }}"></div>
+    <div class="field"><label for="to">To</label><input class="input input-sm" type="date" id="to" name="to" value="{{ period.end.isoformat() }}"></div>
+    <div class="field grow"><label for="q">Vehicle number</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="q" name="q" value="{{ q }}" placeholder="e.g. WB19J1839" autocomplete="off"></div></div>
+    <div class="field"><label for="status">Paid as</label>
+      <select class="input input-sm" id="status" name="status">
+        <option value="">Fixed and capacity</option>
+        {% for k, v in billing.PAYMENT_STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if status == k }}>{{ v }} only</option>{% endfor %}
+      </select></div>
+    <div class="field"><label for="view">Each day shows</label>
+      <select class="input input-sm" id="view" name="view">
+        <option value="payout" {{ 'selected' if view == 'payout' }}>Payout</option>
+        <option value="trips" {{ 'selected' if view == 'trips' }}>Trips and rule</option>
+        <option value="passengers" {{ 'selected' if view == 'passengers' }}>Passengers</option>
+      </select></div>
+    <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+  </form>
+
+  <div class="inline-stats">
+    <span>Net payable <b>{{ money(t.total) }}</b></span>
+    <span>Fixed <b>{{ money(t.fixed) }}</b> <span class="muted">({{ period.fixed_share }}%)</span></span>
+    <span>Capacity-wise <b>{{ money(t.capacity) }}</b></span>
+    <span>Paid <b class="pos">{{ money(balance_total.paid) }}</b></span>
+    <span>Pending <b>{{ money(balance_total.pending) }}</b></span>
+    <span><b>{{ t.trips|inr }}</b> trips, <b>{{ t.passengers|inr }}</b> passengers</span>
+    {% if period.excluded %}<span><b>{{ period.excluded }}</b> no payment</span>{% endif %}
+    {% if period.non_billable %}<span><b>{{ period.non_billable }}</b> not billable by status</span>{% endif %}
+  </div>
+
+  {% if not period.vehicles %}
+    {{ empty_state("No billable trips match", "Widen the dates or clear the vehicle search. Trips only count when their status is in the billable list on the Payment rules page.") }}
+  {% else %}
+  <div class="table-scroll">
+    <table class="table table-dense matrix">
+      <caption class="sr-only">Payout per vehicle per day</caption>
+      <thead>
+        <tr>
+          <th scope="col" class="pin">Vehicle</th>
+          {% for d in period.date_list %}<th scope="col" class="day">{{ d.strftime('%a %d') }}</th>{% endfor %}
+          <th scope="col" class="day">Trips</th><th scope="col" class="num">Fixed</th><th scope="col" class="num">Capacity-wise</th><th scope="col" class="num">Payout</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Pending</th><th scope="col" class="no-print"><span class="sr-only">Pay</span></th>
+        </tr>
+      </thead>
+      <tbody>
+      {% for s in period.vehicles %}
+        <tr>
+          <th scope="row" class="pin"><a class="row-link plate" href="{{ url_for('main.vehicle_statement', number=s.number, **range_args) }}">{{ s.number }}</a>
+            <span class="sub">{{ (s.vehicle.payment_status|title if s.vehicle else 'Not configured') }}{% if s.vehicle and s.vehicle.capacity %} · {{ s.vehicle.capacity }} seats{% endif %}</span></th>
+          {% for d in period.date_list %}
+            {% set c = s.days.get(d) %}
+            <td class="day">
+              {% if c %}
+                {% if view == 'trips' %}{{ c.result.billable_trips }}<small>{{ c.result.mode_label|lower }}</small>
+                {% elif view == 'passengers' %}{{ c.passengers }}<small>{{ c.result.billable_trips }} trip{{ 's' if c.result.billable_trips != 1 }}</small>
+                {% else %}<span title="{{ c.result.note }}">{{ money(c.total) }}</span><small>{{ c.result.billable_trips }} trip{{ 's' if c.result.billable_trips != 1 }} · {{ c.result.mode_label|lower }}</small>{% endif %}
+              {% else %}<span class="dash" aria-label="No trips">—</span>{% endif %}
+            </td>
+          {% endfor %}
+          <td class="day">{{ s.trips }}</td>
+          <td class="num">{{ money(s.fixed) }}</td>
+          <td class="num">{{ money(s.capacity) }}</td>
+          <td class="num strong">{{ money(s.total) }}</td>
+          {% set b = balances.get(s.number) %}
+          <td class="num">{% if b and b.paid %}<span class="pos">{{ money(b.paid) }}</span>{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="num">{% if b and b.pending %}<span class="strong">{{ money(b.pending) }}</span>{% elif b and b.paid %}<span class="tag tag-fixed">Settled</span>{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="no-print">{% if b and b.pending %}<a class="btn btn-primary btn-sm" href="{{ url_for('payments.new', vehicle=s.number, **range_args) }}" aria-label="Pay {{ s.number }}">Pay</a>{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row" class="pin">Total</th>
+          {% for b in period.dates %}
+          <td class="day">{% if view == 'trips' %}{{ b.trips }}{% elif view == 'passengers' %}{{ b.passengers|inr }}{% else %}{{ money(b.total) }}{% endif %}</td>
+          {% endfor %}
+          <td class="day">{{ t.trips }}</td><td class="num">{{ money(t.fixed) }}</td><td class="num">{{ money(t.capacity) }}</td><td class="num">{{ money(t.total) }}</td>
+          <td class="num">{{ money(balance_total.paid) }}</td><td class="num">{{ money(balance_total.pending) }}</td><td class="no-print"></td>
+        </tr>
+      </tfoot>
+    </table>
+  </div>
+  {% endif %}
+</section>
+
+{% if period.vehicles %}
+<div class="split split-even">
+  <section class="panel" aria-labelledby="by-date-h">
+    <div class="panel-head"><h2 id="by-date-h">By date</h2></div>
+    <div class="table-wrap">
+      <table class="table table-dense">
+        <thead><tr><th scope="col">Date</th><th scope="col" class="num">Vehicles</th><th scope="col" class="num">Trips</th><th scope="col" class="num">Fixed</th><th scope="col" class="num">Capacity-wise</th><th scope="col" class="num">Payout</th></tr></thead>
+        <tbody>{% for b in period.dates %}<tr><td class="nowrap">{{ b.key.strftime('%a %d %b') }}</td><td class="num">{{ b.vehicles|length }}</td><td class="num">{{ b.trips }}</td><td class="num">{{ money(b.fixed) }}</td><td class="num">{{ money(b.capacity) }}</td><td class="num strong">{{ money(b.total) }}</td></tr>{% endfor %}</tbody>
+        <tfoot><tr><td>Total</td><td class="num">{{ t.vehicles|length }}</td><td class="num">{{ t.trips }}</td><td class="num">{{ money(t.fixed) }}</td><td class="num">{{ money(t.capacity) }}</td><td class="num">{{ money(t.total) }}</td></tr></tfoot>
+      </table>
+    </div>
+  </section>
+  <section class="panel" aria-labelledby="by-route-h">
+    <div class="panel-head"><h2 id="by-route-h">By route</h2><span class="note">Fixed amounts split half to the morning trip, half to the evening trip</span></div>
+    <div class="table-wrap table-scroll" style="max-height: 460px">
+      <table class="table table-dense">
+        <thead><tr><th scope="col">Route</th><th scope="col" class="num">Trips</th><th scope="col" class="num">Passengers</th><th scope="col" class="num">Payout</th>{% if period.has_revenue %}<th scope="col" class="num">Revenue</th>{% endif %}</tr></thead>
+        <tbody>{% for r in period.routes %}<tr><td>{{ r.key }}</td><td class="num">{{ r.trips }}</td><td class="num">{{ r.passengers|inr }}</td><td class="num strong">{{ money(r.total) }}</td>{% if period.has_revenue %}<td class="num">{{ money(r.revenue) }}</td>{% endif %}</tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endif %}
+{% endblock %}

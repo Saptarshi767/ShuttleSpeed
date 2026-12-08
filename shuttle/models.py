@@ -1,0 +1,312 @@
+from __future__ import annotations
+
+from datetime import datetime, time
+
+from flask_login import UserMixin
+from werkzeug.security import check_password_hash, generate_password_hash
+
+from . import billing
+from .extensions import db, login_manager
+
+
+def utcnow() -> datetime:
+    return datetime.utcnow()
+
+
+class User(UserMixin, db.Model):
+    __tablename__ = "users"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    email = db.Column(db.String(255), unique=True, nullable=True, index=True)
+    phone = db.Column(db.String(20), unique=True, nullable=True, index=True)
+    password_hash = db.Column(db.String(255), nullable=False)
+    role = db.Column(db.String(20), nullable=False, default="staff")
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    last_login_at = db.Column(db.DateTime, nullable=True)
+
+    ROLES = {"admin": "Administrator", "staff": "Accounts staff"}
+
+    @property
+    def is_active(self) -> bool:  # used by Flask-Login
+        return bool(self.active)
+
+    @property
+    def is_admin(self) -> bool:
+        return self.role == "admin"
+
+    @property
+    def initials(self) -> str:
+        parts = [p for p in (self.name or "").split() if p]
+        return "".join(p[0] for p in parts[:2]).upper() or "U"
+
+    def set_password(self, password: str) -> None:
+        self.password_hash = generate_password_hash(password)
+
+    def check_password(self, password: str) -> bool:
+        return check_password_hash(self.password_hash, password)
+
+    def get_id(self) -> str:
+        # Session id includes a fragment of the password hash so that changing the
+        # password signs out every other session / remember-me cookie.
+        return f"{self.id}:{self.password_hash[-16:]}"
+
+
+@login_manager.user_loader
+def load_user(raw_id: str):
+    try:
+        user_id, fragment = raw_id.split(":", 1)
+        user = db.session.get(User, int(user_id))
+    except (ValueError, TypeError):
+        return None
+    if user is None or user.password_hash[-16:] != fragment:
+        return None
+    return user
+
+
+class Vehicle(db.Model):
+    __tablename__ = "vehicles"
+
+    id = db.Column(db.Integer, primary_key=True)
+    number = db.Column(db.String(20), unique=True, nullable=False, index=True)
+    capacity = db.Column(db.Integer, nullable=True)
+    route_name = db.Column(db.String(200), nullable=True)
+    payment_status = db.Column(db.String(20), nullable=False, default=billing.FIXED)
+    fixed_amount = db.Column(db.Float, nullable=True)
+    seat_rate = db.Column(db.Float, nullable=True)
+    fleet_partner = db.Column(db.String(120), nullable=True)   # shown as "Vendor name"
+    vendor_email = db.Column(db.String(255), nullable=True)
+    vendor_phone = db.Column(db.String(20), nullable=True)
+    remark = db.Column(db.Text, nullable=True)
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+    @property
+    def status_label(self) -> str:
+        return billing.PAYMENT_STATUSES.get(self.payment_status, self.payment_status)
+
+    def terms(self) -> billing.VehicleTerms:
+        return billing.VehicleTerms(
+            payment_status=self.payment_status,
+            fixed_amount=self.fixed_amount,
+            seat_rate=self.seat_rate,
+            capacity=self.capacity,
+        )
+
+
+class Route(db.Model):
+    __tablename__ = "routes"
+
+    id = db.Column(db.Integer, primary_key=True)
+    code = db.Column(db.String(20), unique=True, nullable=True, index=True)
+    name = db.Column(db.String(200), unique=True, nullable=False, index=True)
+    origin = db.Column(db.String(120), nullable=True)
+    destination = db.Column(db.String(120), nullable=True)
+    distance_km = db.Column(db.Float, nullable=True)
+    shift = db.Column(db.String(20), nullable=True)
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+    SHIFTS = ["Morning", "Evening", "Both"]
+
+
+class Trip(db.Model):
+    __tablename__ = "trips"
+
+    id = db.Column(db.Integer, primary_key=True)
+    trip_code = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    route_code = db.Column(db.String(20), nullable=True)
+    route_name = db.Column(db.String(200), nullable=True, index=True)
+    vehicle_number = db.Column(db.String(20), nullable=False, index=True)
+    driver_name = db.Column(db.String(120), nullable=True)
+    fleet_partner = db.Column(db.String(120), nullable=True)
+    trip_date = db.Column(db.Date, nullable=False, index=True)
+    trip_time = db.Column(db.Time, nullable=False)
+    status = db.Column(db.String(30), nullable=False, default="COMPLETED")
+    seat_capacity = db.Column(db.Integer, nullable=True)
+    seats_booked = db.Column(db.Integer, nullable=False, default=0)
+    revenue = db.Column(db.Float, nullable=True)
+    paid_passengers = db.Column(db.Integer, nullable=True)
+    excluded = db.Column(db.Boolean, nullable=False, default=False)
+    remark = db.Column(db.Text, nullable=True)
+    source = db.Column(db.String(20), nullable=False, default="upload")
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+    __table_args__ = (db.Index("ix_trips_vehicle_date", "vehicle_number", "trip_date"),)
+
+
+class Setting(db.Model):
+    __tablename__ = "settings"
+
+    key = db.Column(db.String(60), primary_key=True)
+    value = db.Column(db.String(500), nullable=False)
+
+
+class UploadLog(db.Model):
+    __tablename__ = "upload_logs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    kind = db.Column(db.String(20), nullable=False)
+    filename = db.Column(db.String(255), nullable=False)
+    rows_read = db.Column(db.Integer, nullable=False, default=0)
+    inserted = db.Column(db.Integer, nullable=False, default=0)
+    updated = db.Column(db.Integer, nullable=False, default=0)
+    skipped = db.Column(db.Integer, nullable=False, default=0)
+    message = db.Column(db.Text, nullable=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+    user = db.relationship("User")
+
+
+class Payment(db.Model):
+    """A payout made to a vehicle's vendor. Amounts are a snapshot taken when it was paid."""
+    __tablename__ = "payments"
+
+    id = db.Column(db.Integer, primary_key=True)
+    invoice_no = db.Column(db.String(30), unique=True, nullable=True, index=True)
+    vehicle_number = db.Column(db.String(20), nullable=False, index=True)
+    vendor_name = db.Column(db.String(120), nullable=True)
+    vendor_email = db.Column(db.String(255), nullable=True)
+    vendor_phone = db.Column(db.String(20), nullable=True)
+    route_name = db.Column(db.String(200), nullable=True)
+    period_start = db.Column(db.Date, nullable=False)
+    period_end = db.Column(db.Date, nullable=False)
+    trips = db.Column(db.Integer, nullable=False, default=0)
+    passengers = db.Column(db.Integer, nullable=False, default=0)
+    fixed_amount = db.Column(db.Float, nullable=False, default=0.0)
+    capacity_amount = db.Column(db.Float, nullable=False, default=0.0)
+    amount = db.Column(db.Float, nullable=False, default=0.0)
+    paid_on = db.Column(db.Date, nullable=False)
+    reference = db.Column(db.String(80), nullable=True)
+    note = db.Column(db.Text, nullable=True)
+    paid_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    # email: sent | saved (mail not set up, .eml kept in instance/outbox) | failed | no_email | skipped
+    email_status = db.Column(db.String(20), nullable=True)
+    email_error = db.Column(db.String(400), nullable=True)
+    emailed_at = db.Column(db.DateTime, nullable=True)
+    voided_at = db.Column(db.DateTime, nullable=True)
+    voided_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    void_reason = db.Column(db.String(200), nullable=True)
+
+    paid_by = db.relationship("User", foreign_keys=[paid_by_id])
+    voided_by = db.relationship("User", foreign_keys=[voided_by_id])
+    days = db.relationship("PaymentDay", back_populates="payment", order_by="PaymentDay.day",
+                           cascade="all, delete-orphan")
+
+    EMAIL_LABELS = {
+        "sent": "Emailed",
+        "saved": "Not emailed: mail not set up",
+        "failed": "Email failed",
+        "no_email": "No vendor email",
+        "skipped": "Not emailed",
+    }
+
+    @property
+    def is_void(self) -> bool:
+        return self.voided_at is not None
+
+    @property
+    def email_label(self) -> str:
+        return self.EMAIL_LABELS.get(self.email_status or "skipped", self.email_status or "")
+
+
+class PaymentDay(db.Model):
+    """One vehicle-day covered by a payment. A day with an active payment is locked."""
+    __tablename__ = "payment_days"
+
+    id = db.Column(db.Integer, primary_key=True)
+    payment_id = db.Column(db.Integer, db.ForeignKey("payments.id"), nullable=False, index=True)
+    vehicle_number = db.Column(db.String(20), nullable=False)
+    day = db.Column(db.Date, nullable=False)
+    trips = db.Column(db.Integer, nullable=False, default=0)
+    passengers = db.Column(db.Integer, nullable=False, default=0)
+    fixed_amount = db.Column(db.Float, nullable=False, default=0.0)
+    capacity_amount = db.Column(db.Float, nullable=False, default=0.0)
+    amount = db.Column(db.Float, nullable=False, default=0.0)
+    rule = db.Column(db.String(200), nullable=True)
+
+    payment = db.relationship("Payment", back_populates="days")
+
+    __table_args__ = (db.Index("ix_payment_days_vehicle_day", "vehicle_number", "day"),)
+
+
+def upgrade_schema() -> None:
+    """Add columns introduced after the first release to an existing SQLite database."""
+    inspector = db.inspect(db.engine)
+    have = {c["name"] for c in inspector.get_columns("vehicles")}
+    with db.engine.begin() as conn:
+        for name, ddl in (("vendor_email", "VARCHAR(255)"), ("vendor_phone", "VARCHAR(20)")):
+            if name not in have:
+                conn.exec_driver_sql(f"ALTER TABLE vehicles ADD COLUMN {name} {ddl}")
+
+
+DEFAULT_SETTINGS = {
+    "company_name": "ShuttleSpeed",
+    "default_fixed_amount": "3500",
+    "fixed_amount_min": "3500",
+    "fixed_amount_max": "4000",
+    "middle_trip_rate": "70",
+    "capacity_vehicle_rate": "75",
+    "morning_cutoff": "10:00",
+    "evening_cutoff": "15:30",
+    "basis": billing.BASIS_PASSENGERS,
+    "single_anchor_policy": billing.POLICY_CAPACITY,
+    "large_vehicle_threshold": "27",
+    "billable_statuses": "COMPLETED",
+}
+
+
+def ensure_default_settings() -> None:
+    existing = {s.key for s in Setting.query.all()}
+    for key, value in DEFAULT_SETTINGS.items():
+        if key not in existing:
+            db.session.add(Setting(key=key, value=value))
+    db.session.commit()
+
+
+def get_settings() -> dict[str, str]:
+    values = dict(DEFAULT_SETTINGS)
+    values.update({s.key: s.value for s in Setting.query.all()})
+    return values
+
+
+def set_settings(values: dict[str, str]) -> None:
+    for key, value in values.items():
+        row = db.session.get(Setting, key)
+        if row is None:
+            db.session.add(Setting(key=key, value=str(value)))
+        else:
+            row.value = str(value)
+    db.session.commit()
+
+
+def _parse_hhmm(value: str, fallback: time) -> time:
+    try:
+        hours, minutes = value.strip().split(":")[:2]
+        return time(int(hours), int(minutes))
+    except (ValueError, AttributeError):
+        return fallback
+
+
+def get_rules(settings: dict[str, str] | None = None) -> billing.Rules:
+    s = settings or get_settings()
+    return billing.Rules(
+        default_fixed_amount=float(s["default_fixed_amount"]),
+        middle_trip_rate=float(s["middle_trip_rate"]),
+        capacity_vehicle_rate=float(s["capacity_vehicle_rate"]),
+        morning_cutoff=_parse_hhmm(s["morning_cutoff"], time(10, 0)),
+        evening_cutoff=_parse_hhmm(s["evening_cutoff"], time(15, 30)),
+        basis=s["basis"],
+        single_anchor_policy=s["single_anchor_policy"],
+        large_vehicle_threshold=int(float(s["large_vehicle_threshold"])),
+    )
+
+
+def billable_statuses(settings: dict[str, str] | None = None) -> set[str]:
+    s = settings or get_settings()
+    return {x.strip().upper() for x in s["billable_statuses"].split(",") if x.strip()}

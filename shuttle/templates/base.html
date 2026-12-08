@@ -1,0 +1,79 @@
+{% from "_macros.html" import icon, messages %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% endblock %} · {{ brand }} accounts</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%231f5a46'/%3E%3Cpath d='M5 12h14' stroke='%23e4eee8' stroke-width='2'/%3E%3Ccircle cx='6' cy='12' r='3' fill='%23fff'/%3E%3Ccircle cx='18' cy='12' r='3' fill='%23fff'/%3E%3C/svg%3E">
+</head>
+<body>
+<a class="skip-link" href="#content">Skip to content</a>
+{% block shell %}
+{% set ep = request.endpoint or "" %}
+{% macro nav_link(endpoint_match, href, label) -%}
+<a href="{{ href }}" {% if endpoint_match %}aria-current="page"{% endif %}>{{ label }}</a>
+{%- endmacro %}
+<div class="shell">
+  <aside class="nav" id="nav" aria-label="Main navigation">
+    <a class="wordmark" href="{{ url_for('main.dashboard') }}">
+      <svg class="wordmark-mark" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="6" fill="var(--brand)"/><path d="M7 15h16" stroke="#e4eee8" stroke-width="2"/><circle cx="8" cy="15" r="3.4" fill="#fff"/><rect x="12.6" y="12.6" width="4.8" height="4.8" transform="rotate(45 15 15)" fill="#f3c27a"/><circle cx="22" cy="15" r="3.4" fill="#fff"/></svg>
+      <span><span class="wordmark-name">{{ brand }}</span><span class="wordmark-sub">Vehicle accounts</span></span>
+    </a>
+    <nav class="nav-links">
+      <div class="nav-group">
+        <div class="nav-group-label">Settlement</div>
+        {{ nav_link(ep == 'main.dashboard', url_for('main.dashboard'), 'This period') }}
+        {{ nav_link(ep in ('main.payment_report', 'main.vehicle_statement'), url_for('main.payment_report'), 'Payment report') }}
+        {{ nav_link(ep.startswith('trips.') and not ep.startswith('trips.upload'), url_for('trips.ledger'), 'Trip ledger') }}
+        {{ nav_link(ep.startswith('payments.'), url_for('payments.history'), 'Payments') }}
+      </div>
+      <div class="nav-group">
+        <div class="nav-group-label">Data</div>
+        {{ nav_link(ep.startswith('trips.upload'), url_for('trips.uploads'), 'Upload files') }}
+        {{ nav_link(ep.startswith('fleet.vehicle'), url_for('fleet.vehicles'), 'Vehicles') }}
+        {{ nav_link(ep.startswith('fleet.route'), url_for('fleet.routes'), 'Routes') }}
+      </div>
+      {% if current_user.is_admin %}
+      <div class="nav-group">
+        <div class="nav-group-label">Administration</div>
+        {{ nav_link(ep == 'admin.settings', url_for('admin.settings'), 'Payment rules') }}
+        {{ nav_link(ep.startswith('admin.user'), url_for('admin.users'), 'Users and access') }}
+      </div>
+      {% endif %}
+    </nav>
+    <div class="nav-user">
+      <span class="initials" aria-hidden="true">{{ current_user.initials }}</span>
+      <div class="who">
+        <a href="{{ url_for('auth.account') }}" {% if ep == 'auth.account' %}aria-current="page"{% endif %}>{{ current_user.name }}</a>
+        <span>{{ current_user.ROLES.get(current_user.role, current_user.role) }}</span>
+      </div>
+      <form method="post" action="{{ url_for('auth.logout') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <button class="icon-btn" type="submit" title="Sign out" aria-label="Sign out">{{ icon("logout") }}</button>
+      </form>
+    </div>
+  </aside>
+
+  <div class="main">
+    <header class="page-head">
+      <button class="icon-btn menu-btn" type="button" data-toggle-nav aria-controls="nav" aria-expanded="false" aria-label="Open navigation">{{ icon("menu", 22) }}</button>
+      <div class="page-title">
+        <h1>{% block heading %}{% endblock %}</h1>
+        {% if self.lede()|trim %}<p class="lede">{% block lede %}{% endblock %}</p>{% endif %}
+      </div>
+      {% if self.actions()|trim %}<div class="page-actions">{% block actions %}{% endblock %}</div>{% endif %}
+    </header>
+    <main class="content" id="content" tabindex="-1">
+      {{ messages() }}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+{% endblock %}
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+</body>
+</html>

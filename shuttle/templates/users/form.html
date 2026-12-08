@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% set posted = request.method == 'POST' %}
+{% macro val(name, current) -%}{{ form.get(name, '') if posted else (current or '') }}{%- endmacro %}
+{% block title %}{{ 'Add a user' if not user else user.name }}{% endblock %}
+{% block heading %}{{ 'Add a user' if not user else user.name }}{% endblock %}
+{% block lede %}Give an email, a phone number or both. Either one works for signing in.{% endblock %}
+{% block actions %}<a class="btn btn-quiet" href="{{ url_for('admin.users') }}">Back to users</a>{% endblock %}
+{% block content %}
+<form method="post" class="panel form-panel" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="panel-body">
+    <fieldset class="fields">
+      <legend class="section-title">Person</legend>
+      <div class="field wide"><label for="name">Full name</label><input class="input" id="name" name="name" value="{{ val('name', user.name if user) }}" required autocomplete="off"></div>
+      <div class="field"><label for="email">Email address</label><input class="input" id="email" name="email" type="email" value="{{ val('email', user.email if user) }}" autocomplete="off"></div>
+      <div class="field"><label for="phone">Phone number</label><input class="input" id="phone" name="phone" type="tel" value="{{ val('phone', user.phone if user) }}" autocomplete="off" placeholder="10-digit mobile number"></div>
+    </fieldset>
+    <fieldset class="fields fieldset-gap">
+      <legend class="section-title">Access</legend>
+      <div class="field"><label for="role">Role</label>
+        {% set cur = form.get('role') if posted else (user.role if user else 'staff') %}
+        <select class="input" id="role" name="role">{% for k, v in (user.ROLES if user else {'admin': 'Administrator', 'staff': 'Accounts staff'}).items() %}<option value="{{ k }}" {{ 'selected' if cur == k }}>{{ v }}</option>{% endfor %}</select></div>
+      {% if user %}
+      <div class="field field-end"><label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if (form.get('active') if posted else user.active) }}> Can sign in</label></div>
+      {% endif %}
+      <div class="field"><label for="password">{{ 'New password' if user else 'Password' }}</label><input class="input" id="password" name="password" type="password" autocomplete="new-password" {{ '' if user else 'required' }} aria-describedby="pw-hint"><div class="hint" id="pw-hint">{{ 'Leave blank to keep the current one. ' if user }}At least 8 characters, with a letter and a number.</div></div>
+      <div class="field"><label for="confirm">Confirm password</label><input class="input" id="confirm" name="confirm" type="password" autocomplete="new-password"></div>
+    </fieldset>
+  </div>
+  <div class="panel-foot">
+    <a class="btn btn-quiet" href="{{ url_for('admin.users') }}">Cancel</a>
+    <button class="btn btn-primary" type="submit">{{ 'Create user' if not user else 'Save changes' }}</button>
+  </div>
+</form>
+{% endblock %}

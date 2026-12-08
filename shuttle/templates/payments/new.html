@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% from "_macros.html" import money, mode_badge, empty_state %}
+{% set range_args = {'from': period.start.isoformat(), 'to': period.end.isoformat()} %}
+{% set has_email = vehicle and vehicle.vendor_email %}
+{% block title %}Pay {{ number }}{% endblock %}
+{% block heading %}Pay <span class="plate">{{ number }}</span>{% endblock %}
+{% block lede %}Pending days between {{ period.start.strftime('%d %b') }} and {{ period.end.strftime('%d %b %Y') }}. Days already paid are left out.{% endblock %}
+{% block actions %}<a class="btn btn-quiet" href="{{ url_for('main.vehicle_statement', number=number, **range_args) }}">Back to statement</a>{% endblock %}
+{% block content %}
+{% if not lines %}
+<section class="panel">
+  {{ empty_state("Nothing pending", "Every priced day for " ~ number ~ " in these dates is already paid, or has no payable trips.", url_for('payments.history', q=number), "See payments for " ~ number) }}
+</section>
+{% else %}
+<div class="split split-wide-left">
+  <section class="panel" aria-labelledby="days-h">
+    <div class="panel-head"><h2 id="days-h">What this payment covers</h2><span class="note">{{ lines|length }} day{{ 's' if lines|length != 1 }}</span></div>
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th scope="col">Day</th><th scope="col">Settled as</th><th scope="col" class="num">Trips</th><th scope="col" class="num">Passengers</th><th scope="col" class="num">Fixed</th><th scope="col" class="num">Capacity-wise</th><th scope="col" class="num">Amount</th></tr></thead>
+        <tbody>
+        {% for c in lines %}
+          <tr>
+            <td class="nowrap">{{ c.day.strftime('%a %d %b') }}</td>
+            <td>{{ mode_badge(c.result.mode) }}</td>
+            <td class="num">{{ c.result.billable_trips }}</td>
+            <td class="num">{{ c.passengers }}</td>
+            <td class="num">{{ money(c.result.fixed_amount, 2) }}</td>
+            <td class="num">{{ money(c.result.capacity_amount, 2) }}</td>
+            <td class="num strong">{{ money(c.total, 2) }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+        <tfoot><tr><td colspan="6">Total to pay</td><td class="num">{{ money(total, 2) }}</td></tr></tfoot>
+      </table>
+    </div>
+  </section>
+
+  <form method="post" class="panel" data-busy="Recording payment…" novalidate>
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="vehicle" value="{{ number }}">
+    <input type="hidden" name="from" value="{{ period.start.isoformat() }}">
+    <input type="hidden" name="to" value="{{ period.end.isoformat() }}">
+    <div class="panel-body">
+      <div class="pay-amount"><span class="label">Amount</span><span class="figure">{{ money(total, 2) }}</span></div>
+      <dl class="terms pay-vendor">
+        <dt>Vendor</dt><dd>{{ vehicle.fleet_partner if vehicle and vehicle.fleet_partner else '—' }}</dd>
+        <dt>Email</dt><dd>{% if has_email %}{{ vehicle.vendor_email }}{% else %}<span class="neg">Not set</span>{% endif %}</dd>
+        <dt>Phone</dt><dd>{{ vehicle.vendor_phone if vehicle and vehicle.vendor_phone else '—' }}</dd>
+      </dl>
+      {% if vehicle and not has_email %}<p class="small-note"><a href="{{ url_for('fleet.vehicle_edit', vehicle_id=vehicle.id) }}">Add the vendor email</a> to send the invoice. You can still record the payment now and email it later.</p>{% endif %}
+      <div class="fields pay-fields">
+        <div class="field"><label for="paid_on">Paid on</label><input class="input" id="paid_on" name="paid_on" type="date" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}" required></div>
+        <div class="field"><label for="reference">Payment reference</label><input class="input" id="reference" name="reference" maxlength="80" placeholder="UTR or cheque number" autocomplete="off"></div>
+        <div class="field wide"><label for="note">Note on the invoice</label><textarea class="input" id="note" name="note" maxlength="1000" placeholder="Optional"></textarea></div>
+        <div class="field wide">
+          <label class="check"><input type="checkbox" name="send_email" value="1" {{ 'checked' if has_email else 'disabled' }}> Email the invoice PDF to the vendor</label>
+          {% if has_email and not mail.ready %}<div class="hint">Email is not set up yet, so the message is saved in the outbox folder instead of being sent.{% if current_user.is_admin %} <a href="{{ url_for('admin.settings') }}#mail">Set up email</a>{% endif %}</div>{% endif %}
+        </div>
+      </div>
+    </div>
+    <div class="panel-foot">
+      <span class="start muted">These days are locked once paid.</span>
+      <button class="btn btn-primary" type="submit">Mark {{ money(total, 2) }} as paid</button>
+    </div>
+  </form>
+</div>
+{% endif %}
+{% endblock %}

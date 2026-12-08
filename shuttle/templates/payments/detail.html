@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% from "_macros.html" import money %}
+{% set p = payment %}
+{% block title %}{{ p.invoice_no }}{% endblock %}
+{% block heading %}{{ p.invoice_no }}{% if p.is_void %} <span class="tag tag-danger">Void</span>{% endif %}{% endblock %}
+{% block lede %}{{ money(p.amount, 2) }} to {{ p.vendor_name or 'the vendor' }} for <span class="plate">{{ p.vehicle_number }}</span>, {{ p.period_start.strftime('%d %b') }} – {{ p.period_end.strftime('%d %b %Y') }}.{% endblock %}
+{% block actions %}
+<a class="btn btn-secondary" href="{{ url_for('payments.invoice', payment_id=p.id) }}" target="_blank" rel="noopener">View invoice PDF</a>
+<a class="btn btn-secondary" href="{{ url_for('payments.invoice', payment_id=p.id, download=1) }}">Download</a>
+{% if not p.is_void %}
+<form method="post" action="{{ url_for('payments.email', payment_id=p.id) }}" data-busy="Sending…">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <button class="btn btn-primary" type="submit">{{ 'Email invoice again' if p.email_status == 'sent' else 'Email invoice' }}</button>
+</form>
+{% endif %}
+{% endblock %}
+{% block content %}
+<section class="panel" aria-label="Payment">
+  <div class="statement-head">
+    <dl class="terms">
+      <dt>Vendor</dt><dd>{{ p.vendor_name or '—' }}</dd>
+      <dt>Email</dt><dd>{{ p.vendor_email or '—' }}</dd>
+      <dt>Phone</dt><dd>{{ p.vendor_phone or '—' }}</dd>
+      <dt>Vehicle</dt><dd><a class="plate" href="{{ url_for('main.vehicle_statement', number=p.vehicle_number, **{'from': p.period_start.isoformat(), 'to': p.period_end.isoformat()}) }}">{{ p.vehicle_number }}</a></dd>
+    </dl>
+    <dl class="terms">
+      <dt>Paid on</dt><dd>{{ p.paid_on.strftime('%d %b %Y') }}</dd>
+      <dt>Reference</dt><dd>{{ p.reference or '—' }}</dd>
+      <dt>Recorded by</dt><dd>{{ p.paid_by.name if p.paid_by else '—' }}</dd>
+      <dt>Invoice email</dt><dd>
+        {% if p.email_status == 'sent' %}<span class="tag tag-fixed">Emailed</span> {{ p.emailed_at.strftime('%d %b %Y, %H:%M') }} UTC
+        {% elif p.email_status == 'failed' %}<span class="tag tag-danger">Failed</span>
+        {% else %}<span class="tag tag-capacity">{{ p.email_label }}</span>{% endif %}
+        {% if p.email_error %}<span class="sub">{{ p.email_error }}</span>{% endif %}
+      </dd>
+    </dl>
+    <dl class="ledger">
+      <div><dt>Fixed</dt><span class="leader"></span><dd>{{ money(p.fixed_amount, 2) }}</dd></div>
+      <div><dt>Capacity-wise<small>{{ p.passengers|inr }} passengers, {{ p.trips }} trips</small></dt><span class="leader"></span><dd>{{ money(p.capacity_amount, 2) }}</dd></div>
+      <div class="total"><dt>Paid</dt><span class="leader"></span><dd>{{ money(p.amount, 2) }}</dd></div>
+    </dl>
+  </div>
+  {% if p.note %}<p class="notice pay-note">{{ p.note }}</p>{% endif %}
+  {% if p.is_void %}<p class="notice pay-note">Voided {{ p.voided_at.strftime('%d %b %Y, %H:%M') }} UTC by {{ p.voided_by.name if p.voided_by else '—' }}: {{ p.void_reason }}. These days are pending again.</p>{% endif %}
+</section>
+
+<section class="panel" aria-labelledby="pd-h">
+  <div class="panel-head"><h2 id="pd-h">Days on this invoice</h2><span class="note">Amounts as they were when paid</span></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th scope="col">Day</th><th scope="col" class="num">Trips</th><th scope="col" class="num">Passengers</th><th scope="col">How the day was priced</th><th scope="col" class="num">Amount</th></tr></thead>
+      <tbody>
+      {% for d in p.days %}
+        <tr><td class="nowrap">{{ d.day.strftime('%a %d %b %Y') }}</td><td class="num">{{ d.trips }}</td><td class="num">{{ d.passengers }}</td><td class="muted">{{ d.rule }}</td><td class="num strong">{{ money(d.amount, 2) }}</td></tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><td colspan="4">Total</td><td class="num">{{ money(p.amount, 2) }}</td></tr></tfoot>
+    </table>
+  </div>
+</section>
+
+{% if current_user.is_admin and not p.is_void %}
+<section class="section" aria-labelledby="void-h">
+  <h2 class="section-title" id="void-h">Void this payment</h2>
+  <form class="void-form" method="post" action="{{ url_for('payments.void', payment_id=p.id) }}" data-confirm="Void {{ p.invoice_no }}? Its days become pending again. Money already sent is not reversed.">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <p class="muted">Use this when the payment was recorded by mistake. The days become pending and their trips unlock. It does not send anything to the vendor.</p>
+    <div class="void-row">
+      <label class="sr-only" for="reason">Reason</label>
+      <input class="input" id="reason" name="reason" maxlength="200" required placeholder="Reason, e.g. wrong vehicle">
+      <button class="btn btn-danger" type="submit">Void payment</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

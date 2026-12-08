@@ -1,0 +1,31 @@
+{% extends "auth/_layout.html" %}
+{% block title %}First-time setup{% endblock %}
+{% block auth_content %}
+<h2>Create the administrator</h2>
+<p class="lede">This only runs once. Add an email, a phone number or both; either can be used to sign in.</p>
+<form method="post" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="name">Full name</label>
+    <input class="input" id="name" name="name" value="{{ form.get('name', '') }}" autocomplete="name" required autofocus>
+  </div>
+  <div class="field">
+    <label for="email">Email address</label>
+    <input class="input" id="email" name="email" type="email" value="{{ form.get('email', '') }}" autocomplete="email" placeholder="name@company.com">
+  </div>
+  <div class="field">
+    <label for="phone">Phone number</label>
+    <input class="input" id="phone" name="phone" type="tel" value="{{ form.get('phone', '') }}" autocomplete="tel" placeholder="10-digit mobile number">
+  </div>
+  <div class="field">
+    <label for="password">Password</label>
+    <input class="input" id="password" name="password" type="password" autocomplete="new-password" required aria-describedby="pw-hint">
+    <div class="hint" id="pw-hint">At least 8 characters, with a letter and a number.</div>
+  </div>
+  <div class="field">
+    <label for="confirm">Confirm password</label>
+    <input class="input" id="confirm" name="confirm" type="password" autocomplete="new-password" required>
+  </div>
+  <button class="btn btn-primary btn-block signin-submit" type="submit">Create account and continue</button>
+</form>
+{% endblock %}

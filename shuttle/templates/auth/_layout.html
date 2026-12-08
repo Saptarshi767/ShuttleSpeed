@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% from "_macros.html" import messages, day_strip, strip_legend %}
+{% block shell %}
+{# Worked example drawn with the real pricing code and the default rules. #}
+{% set ex_rules = billing.Rules() %}
+{% set ex = billing.compute_day(billing.VehicleTerms(), [
+  billing.TripInput(key=1, start=billing.time(7, 40), passengers=25),
+  billing.TripInput(key=2, start=billing.time(11, 30), passengers=23),
+  billing.TripInput(key=3, start=billing.time(15, 20), passengers=18),
+  billing.TripInput(key=4, start=billing.time(20, 10), passengers=25),
+], ex_rules) %}
+<div class="signin">
+  <section class="signin-about">
+    <a class="wordmark" href="{{ url_for('auth.login') }}">
+      <svg class="wordmark-mark" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="6" fill="var(--brand)"/><path d="M7 15h16" stroke="#e4eee8" stroke-width="2"/><circle cx="8" cy="15" r="3.4" fill="#fff"/><rect x="12.6" y="12.6" width="4.8" height="4.8" transform="rotate(45 15 15)" fill="#f3c27a"/><circle cx="22" cy="15" r="3.4" fill="#fff"/></svg>
+      <span><span class="wordmark-name">{{ brand }}</span><span class="wordmark-sub">Vehicle accounts</span></span>
+    </a>
+    <h1>What every shuttle is owed, worked out trip by trip.</h1>
+    <p class="about-text">Upload the trip export and each vehicle-day is priced on its terms: a fixed amount for the first and last trip, a per-passenger rate for the rest, with the morning and evening cut-offs applied.</p>
+    <figure class="signin-example">
+      <h2>Example: a fixed vehicle with four trips</h2>
+      <p>₹3,500 fixed, ₹70 per passenger. The 11:30 and 15:20 trips fall between the cut-offs, so they are paid per passenger.</p>
+      {{ day_strip(ex.lines, ex_rules) }}
+      <figcaption class="example-total"><span>Day total</span><b>₹{{ ex.total|inr }}</b></figcaption>
+      {{ strip_legend(ex_rules) }}
+    </figure>
+    <ol class="signin-steps">
+      <li>Upload the vehicle sheet, then the trip export.</li>
+      <li>Check capacity days and mark trips that should not be paid.</li>
+      <li>Download the payment file with a trip-by-trip audit sheet.</li>
+    </ol>
+  </section>
+  <section class="signin-form" id="content">
+    <div class="signin-card">
+      {{ messages() }}
+      {% block auth_content %}{% endblock %}
+      <p class="signin-foot">Passwords are stored as salted hashes. You are signed out when you close the browser, unless you choose to stay signed in.</p>
+    </div>
+  </section>
+</div>
+{% endblock %}

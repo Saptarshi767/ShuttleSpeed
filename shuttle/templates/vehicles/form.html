@@ -1,0 +1,81 @@
+{% extends "base.html" %}
+{% from "_macros.html" import money %}
+{% set f = form or {} %}
+{% macro val(name, current) -%}{{ f.get(name, '') if form else (current if current is not none else '') }}{%- endmacro %}
+{% set status_value = f.get('payment_status') if form else vehicle.payment_status %}
+{% block title %}{{ 'Add a vehicle' if is_new else vehicle.number }}{% endblock %}
+{% block heading %}{% if is_new %}Add a vehicle{% else %}<span class="plate">{{ vehicle.number }}</span>{% endif %}{% endblock %}
+{% block lede %}Seats, route and how this vehicle is paid. Changes apply to every report, including past dates.{% endblock %}
+{% block actions %}<a class="btn btn-quiet" href="{{ url_for('fleet.vehicles') }}">Back to vehicles</a>{% endblock %}
+{% block content %}
+<div class="split split-wide-left">
+  <form method="post" class="panel" novalidate>
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="panel-body">
+      <fieldset class="fields">
+        <legend class="section-title">Vehicle</legend>
+        <div class="field"><label for="number">Vehicle number</label><input class="input plate" id="number" name="number" value="{{ val('number', vehicle.number) }}" placeholder="WB19J1839" required autocapitalize="characters" autocomplete="off"></div>
+        <div class="field"><label for="capacity">Seats</label><input class="input" id="capacity" name="capacity" type="number" min="1" max="100" inputmode="numeric" value="{{ val('capacity', vehicle.capacity) }}" required></div>
+        <div class="field wide"><label for="route_name">Route</label>
+          <input class="input" id="route_name" name="route_name" list="route-list" value="{{ val('route_name', vehicle.route_name) }}" placeholder="Start typing a route" autocomplete="off">
+          <datalist id="route-list">{% for r in routes %}<option value="{{ r.name }}">{{ r.code or '' }}</option>{% endfor %}</datalist>
+        </div>
+        <div class="field field-end wide"><label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if (f.get('active') if form else vehicle.active) }}> Active vehicle</label></div>
+      </fieldset>
+
+      <fieldset class="fields fieldset-gap">
+        <legend class="section-title">Vendor</legend>
+        <div class="field wide"><label for="fleet_partner">Vendor name</label><input class="input" id="fleet_partner" name="fleet_partner" value="{{ val('fleet_partner', vehicle.fleet_partner) }}" autocomplete="off" placeholder="e.g. Royal Travels"></div>
+        <div class="field"><label for="vendor_email">Vendor email</label><input class="input" id="vendor_email" name="vendor_email" type="email" value="{{ val('vendor_email', vehicle.vendor_email) }}" autocomplete="off" aria-describedby="ve-hint"><div class="hint" id="ve-hint">The invoice is emailed here when this vehicle is paid.</div></div>
+        <div class="field"><label for="vendor_phone">Vendor phone number</label><input class="input" id="vendor_phone" name="vendor_phone" type="tel" value="{{ val('vendor_phone', vehicle.vendor_phone) }}" autocomplete="off" placeholder="10-digit mobile number"></div>
+      </fieldset>
+
+      <fieldset class="fields fieldset-gap">
+        <legend class="section-title">Payment</legend>
+        <div class="field wide">
+          <div class="choice-row" role="radiogroup" aria-label="Payment status">
+            <label class="choice"><input type="radio" name="payment_status" value="FIXED" {{ 'checked' if status_value == 'FIXED' }}>
+              <span class="choice-box"><b>Fixed</b><span>A fixed amount covers the first and last trip of the day. Other trips are paid per passenger.</span></span></label>
+            <label class="choice"><input type="radio" name="payment_status" value="CAPACITY" {{ 'checked' if status_value == 'CAPACITY' }}>
+              <span class="choice-box"><b>Capacity</b><span>Every trip is paid per passenger. Usual for vehicles over {{ settings.large_vehicle_threshold }} seats.</span></span></label>
+          </div>
+        </div>
+        <div class="field" data-show-fixed><label for="fixed_amount">Fixed amount per day</label>
+          <div class="money-input"><span>₹</span><input class="input" id="fixed_amount" name="fixed_amount" inputmode="decimal" value="{{ val('fixed_amount', vehicle.fixed_amount) }}" placeholder="{{ settings.default_fixed_amount }}" aria-describedby="fixed-hint"></div>
+          <div class="hint" id="fixed-hint">Usually ₹{{ settings.fixed_amount_min|inr }}–₹{{ settings.fixed_amount_max|inr }}. Leave blank for ₹{{ settings.default_fixed_amount|inr }}.</div></div>
+        <div class="field"><label for="seat_rate">Rate per passenger</label>
+          <div class="money-input"><span>₹</span><input class="input" id="seat_rate" name="seat_rate" inputmode="decimal" value="{{ val('seat_rate', vehicle.seat_rate) }}" placeholder="Default" aria-describedby="rate-hint"></div>
+          <div class="hint" id="rate-hint" data-rate-hint data-fixed-text="For middle trips and trips outside the time windows. Leave blank for ₹{{ settings.middle_trip_rate }}." data-capacity-text="Paid on every trip. Leave blank for ₹{{ settings.capacity_vehicle_rate }}.">Leave blank for the default rate.</div></div>
+        <div class="field wide"><label for="remark">Remark</label><textarea class="input" id="remark" name="remark" placeholder="e.g. ₹5,900 fixed agreed from December">{{ val('remark', vehicle.remark) }}</textarea></div>
+      </fieldset>
+    </div>
+    <div class="panel-foot">
+      <a class="btn btn-quiet" href="{{ url_for('fleet.vehicles') }}">Cancel</a>
+      <button class="btn btn-primary" type="submit">{{ 'Add vehicle' if is_new else 'Save changes' }}</button>
+    </div>
+  </form>
+
+  <aside class="aside-notes" aria-labelledby="how-h">
+    <h2 class="section-title" id="how-h">How a fixed vehicle's day is priced</h2>
+    <ol class="rule-steps">
+      <li><b>Two trips</b> take the fixed amount: the first of the day and the last.</li>
+      <li>The first trip must start <b>by {{ settings.morning_cutoff }}</b>, the last <b>after {{ settings.evening_cutoff }}</b>. Otherwise that trip is paid per passenger.</li>
+      <li>Every trip in between is paid <b>₹{{ settings.middle_trip_rate }} per passenger</b>, unless this vehicle has its own rate.</li>
+      <li>Trips marked no payment are left out before any of this is worked out.</li>
+    </ol>
+    {% if not is_new %}
+    <div class="aside-block">
+      <p>{{ trip_count|inr }} trip{{ 's' if trip_count != 1 }} on file for this vehicle.</p>
+      <a class="btn btn-secondary btn-sm" href="{{ url_for('main.vehicle_statement', number=vehicle.number) }}">View statement and pay</a>
+    </div>
+    {% if current_user.is_admin %}
+    <form class="aside-block" method="post" action="{{ url_for('fleet.vehicle_delete', vehicle_id=vehicle.id) }}" data-confirm="Remove {{ vehicle.number }} from configuration? Its trips are kept and priced with default rules.">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      <p class="muted">Removing the vehicle keeps its trips. They are then priced with default terms.</p>
+      <button class="btn btn-danger btn-sm" type="submit">Remove vehicle</button>
+    </form>
+    {% endif %}
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

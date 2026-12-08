@@ -1,0 +1,129 @@
+"""ShuttleSpeed vehicle accounts - Flask application factory."""
+from __future__ import annotations
+
+import os
+import secrets
+from datetime import date, timedelta
+from pathlib import Path
+
+from flask import Flask, render_template
+
+from .extensions import db, login_manager
+
+
+def _secret_key(instance_path: str) -> str:
+    env_key = os.environ.get("SHUTTLE_SECRET_KEY")
+    if env_key:
+        return env_key
+    key_file = Path(instance_path) / "secret_key"
+    if key_file.exists():
+        return key_file.read_text(encoding="utf-8").strip()
+    key = secrets.token_hex(32)
+    key_file.write_text(key, encoding="utf-8")
+    return key
+
+
+def format_inr(value, decimals: int = 0) -> str:
+    """Indian digit grouping: 12,34,567."""
+    if value is None or value == "":
+        return "\u2014"
+    value = float(value)
+    negative = value < 0
+    text = f"{abs(value):.{decimals}f}"
+    whole, _, frac = text.partition(".")
+    if len(whole) > 3:
+        head, tail = whole[:-3], whole[-3:]
+        groups = []
+        while len(head) > 2:
+            groups.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            groups.insert(0, head)
+        whole = ",".join(groups + [tail])
+    return ("-" if negative else "") + whole + (f".{frac}" if frac else "")
+
+
+def database_url(raw: str | None, instance_path: str) -> tuple[str, dict]:
+    """SQLAlchemy URL and engine options. Accepts the plain postgres:// URL Supabase/Render show."""
+    if not raw:
+        return f"sqlite:///{(Path(instance_path) / 'shuttle.db').as_posix()}", {}
+    url = raw.strip()
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            url = "postgresql+psycopg://" + url[len(prefix):]
+            break
+    if url.startswith("postgresql+psycopg://"):
+        if "sslmode=" not in url:
+            url += ("&" if "?" in url else "?") + "sslmode=require"
+        # prepare_threshold=None keeps it working behind PgBouncer-style poolers (Supabase port 6543)
+        return url, {"pool_pre_ping": True, "pool_recycle": 280, "connect_args": {"prepare_threshold": None}}
+    return url, {}
+
+
+def create_app(config: dict | None = None) -> Flask:
+    app = Flask(__name__, instance_relative_config=True)
+    Path(app.instance_path).mkdir(parents=True, exist_ok=True)
+    db_url, engine_options = database_url(os.environ.get("DATABASE_URL"), app.instance_path)
+    app.config.update(
+        SECRET_KEY=_secret_key(app.instance_path),
+        SQLALCHEMY_DATABASE_URI=db_url,
+        SQLALCHEMY_ENGINE_OPTIONS=engine_options,
+        SQLALCHEMY_TRACK_MODIFICATIONS=False,
+        MAX_CONTENT_LENGTH=40 * 1024 * 1024,
+        SESSION_COOKIE_HTTPONLY=True,
+        SESSION_COOKIE_SAMESITE="Lax",
+        SESSION_COOKIE_SECURE=os.environ.get("SHUTTLE_SECURE_COOKIES") == "1",
+        REMEMBER_COOKIE_HTTPONLY=True,
+        REMEMBER_COOKIE_SAMESITE="Lax",
+        REMEMBER_COOKIE_SECURE=os.environ.get("SHUTTLE_SECURE_COOKIES") == "1",
+        REMEMBER_COOKIE_DURATION=timedelta(days=14),
+        PERMANENT_SESSION_LIFETIME=timedelta(hours=12),
+    )
+    if config:
+        app.config.update(config)
+
+    if os.environ.get("SHUTTLE_BEHIND_PROXY") == "1":
+        # Render / Cloudflare terminate HTTPS: trust one proxy hop for client IP and scheme
+        from werkzeug.middleware.proxy_fix import ProxyFix
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1, x_host=1)
+
+    db.init_app(app)
+    login_manager.init_app(app)
+
+    from . import security
+    security.init_app(app)
+
+    from .views import admin, auth, fleet, main, payments, trips
+    for module in (auth, main, fleet, trips, payments, admin):
+        app.register_blueprint(module.bp)
+
+    from . import billing, models
+    with app.app_context():
+        db.create_all()
+        models.upgrade_schema()
+        models.ensure_default_settings()
+
+    app.jinja_env.filters["inr"] = format_inr
+    app.jinja_env.globals.update(billing=billing, today=date.today)
+
+    @app.context_processor
+    def _brand():
+        try:
+            name = models.get_settings().get("company_name") or "ShuttleSpeed"
+        except Exception:
+            name = "ShuttleSpeed"
+        return {"brand": name}
+
+    @app.errorhandler(400)
+    @app.errorhandler(403)
+    @app.errorhandler(404)
+    @app.errorhandler(413)
+    def _error(err):
+        code = getattr(err, "code", 500)
+        message = {
+            404: "We couldn't find that page.",
+            413: "That file is too large (limit 40 MB).",
+        }.get(code, getattr(err, "description", "Something went wrong."))
+        return render_template("error.html", code=code, message=message), code
+
+    return app

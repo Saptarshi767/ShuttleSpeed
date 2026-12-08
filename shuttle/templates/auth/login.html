@@ -1,0 +1,27 @@
+{% extends "auth/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Sign in{% endblock %}
+{% block auth_content %}
+<h2>Sign in</h2>
+<p class="lede">Use your email address or phone number.</p>
+<form method="post" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="identifier">Email or phone number <span id="identifier-kind" class="id-kind" aria-live="polite"></span></label>
+    <input class="input" id="identifier" name="identifier" type="text" inputmode="email" autocomplete="username"
+           placeholder="name@company.com or 98XXXXXXXX" value="{{ identifier }}" required autofocus>
+  </div>
+  <div class="field">
+    <label for="password">Password</label>
+    <div class="with-suffix">
+      <input class="input" id="password" name="password" type="password" autocomplete="current-password" required>
+      <button class="icon-btn" type="button" data-toggle-password="password" aria-label="Show password" aria-pressed="false">{{ icon("eye", 18) }}</button>
+    </div>
+  </div>
+  <div class="signin-row">
+    <label class="check"><input type="checkbox" name="remember" value="1"> Keep me signed in for 14 days</label>
+    <span class="muted">Forgotten it? Ask an administrator to reset it.</span>
+  </div>
+  <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+</form>
+{% endblock %}
