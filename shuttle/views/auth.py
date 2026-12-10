@@ -224,14 +224,18 @@ def reset():
 @bp.route("/password", methods=["GET", "POST"])
 @login_required
 def change_password():
-    """Choose a new password: required after signing in with a starting password."""
+    """Choose a new password: required after signing in with a starting password.
+
+    Once the password has been changed this page is done; arriving here again (a stale
+    ?next=/password link, a second click on Save) goes to the dashboard instead. Day-to-day
+    password changes live on the account page."""
     user: User = current_user
+    if not user.must_change_password:
+        return redirect(url_for("main.dashboard"))
     if request.method == "POST":
         password, confirm = request.form.get("password") or "", request.form.get("confirm") or ""
         problems = password_problems(password)
-        if not user.must_change_password and not user.check_password(request.form.get("current_password") or ""):
-            flash("Current password is incorrect.", "error")
-        elif problems:
+        if problems:
             flash("Password needs " + ", ".join(problems) + ".", "error")
         elif password != confirm:
             flash("Passwords do not match.", "error")
@@ -242,7 +246,7 @@ def change_password():
             user.must_change_password = False
             db.session.commit()
             login_user(user)  # refresh the session id after the password change
-            flash("Password changed.", "success")
+            flash("Password changed. You're signed in.", "success")
             return redirect(url_for("main.dashboard"))
     return render_template("auth/password.html", user=user)
 

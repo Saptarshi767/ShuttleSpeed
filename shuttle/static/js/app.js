@@ -137,6 +137,17 @@
     });
   });
 
+  // ---- one submit per click: a double click or Enter + click must not post twice ----
+  // (a second "change password" post arrives with the old sign-in and bounces to the login page)
+  document.querySelectorAll('form[method="post"], form[method="POST"]').forEach(function (form) {
+    form.addEventListener("submit", function (e) {
+      if (e.defaultPrevented) return;          // cancelled by a confirm or a missing file
+      var last = Number(form.getAttribute("data-sent") || 0);
+      if (Date.now() - last < 5000) { e.preventDefault(); return; }
+      form.setAttribute("data-sent", String(Date.now()));
+    });
+  });
+
   // ---- only one "no pay" popover open at a time; Escape closes it ----
   var pops = document.querySelectorAll("details.pop");
   pops.forEach(function (d) {
