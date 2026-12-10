@@ -13,6 +13,20 @@ from werkzeug.security import generate_password_hash
 from .extensions import db, login_manager
 
 
+SECRET_FILES_DIR = Path(os.environ.get("SHUTTLE_SECRETS_DIR", "/etc/secrets"))
+
+
+def _load_secret_files() -> None:
+    """Fill unset settings from Render secret files (/etc/secrets/<NAME>), so secrets can be
+    uploaded as files instead of typed into environment variables."""
+    for name in ("DATABASE_URL", "SHUTTLE_SECRET_KEY", "SHUTTLE_ADMIN_PASSWORD_HASH", "SHUTTLE_MAIL_JSON"):
+        path = SECRET_FILES_DIR / name
+        if not os.environ.get(name) and path.is_file():
+            value = path.read_text(encoding="utf-8").strip()
+            if value:
+                os.environ[name] = value
+
+
 def _secret_key(instance_path: str) -> str:
     env_key = os.environ.get("SHUTTLE_SECRET_KEY")
     if env_key:
@@ -107,6 +121,7 @@ def _bootstrap_admin(app: Flask) -> None:
 
 
 def create_app(config: dict | None = None) -> Flask:
+    _load_secret_files()
     app = ShuttleFlask(__name__, instance_relative_config=True)
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     db_url, engine_options = database_url(os.environ.get("DATABASE_URL"), app.instance_path)
