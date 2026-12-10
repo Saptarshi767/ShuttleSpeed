@@ -3,11 +3,13 @@ services:
   - type: web
     name: shuttlespeed
     runtime: python
-    plan: starter            # the free plan sleeps when idle; starter stays on
+    plan: free               # free sleeps after 15 idle minutes (first visit then takes ~1 min); starter stays on
+    region: singapore        # nearest Render region to Supabase ap-south-1 (Mumbai)
+    branch: main
     buildCommand: pip install -r requirements.txt
-    # --preload creates the tables once before the workers start
-    startCommand: gunicorn app:app --preload --workers 2 --timeout 120 --bind 0.0.0.0:$PORT
-    healthCheckPath: /login
+    # --preload creates the tables once before the worker starts; one worker fits the free 512 MB
+    startCommand: gunicorn app:app --preload --workers 1 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT
+    healthCheckPath: /healthz
     envVars:
       - key: PYTHON_VERSION
         value: 3.13.1
@@ -19,5 +21,11 @@ services:
         value: "1"
       - key: DATABASE_URL       # Supabase > Connect > Session pooler URI (with your password)
         sync: false
-      - key: SHUTTLE_MAIL_JSON  # optional: SMTP settings as one line of JSON
+      - key: SHUTTLE_ADMIN_EMAIL  # this account is created as administrator on first start
+        value: admin@shuttlespeed.com
+      - key: SHUTTLE_ADMIN_PASSWORD_HASH  # hash of the starting password (must be changed at first sign-in)
+        sync: false
+      - key: SHUTTLE_MAIL_JSON  # email for invoices and sign-in / reset codes; on the free plan use Brevo or Resend
+        sync: false
+      - key: SHUTTLE_BASE_DOMAIN  # e.g. shuttlespeed.com once auth./app./admin. DNS records point here; empty = one host
         sync: false

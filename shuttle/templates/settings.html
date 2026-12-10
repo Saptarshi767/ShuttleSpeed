@@ -48,11 +48,11 @@
       <li>Capacity vehicles are paid {{ money(rules.capacity_vehicle_rate) }} per passenger on every trip.</li>
     </ol>
     <div class="aside-block" id="mail">
-      <h2 class="section-title">Invoice email</h2>
+      <h2 class="section-title">Email</h2>
       {% if mail.ready %}
-      <p>Invoices are sent from <b>{{ mail.sender }}</b> through {{ mail.host }}.</p>
+      <p>Invoices and sign-in / password reset codes are sent from <b>{{ mail.sender }}</b> through {{ mail.host }}.</p>
       {% else %}
-      <p><span class="tag tag-capacity">Not set up</span> Invoices are saved to <span class="code">instance\outbox</span> instead of being sent.</p>
+      <p><span class="tag tag-capacity">Not set up</span> Invoices are saved to <span class="code">instance\outbox</span> instead of being sent, and sign-in / password reset codes cannot be emailed.</p>
       <p class="muted">To send them, create this file on the computer running the app (on a hosted deploy, put the same JSON in the <span class="code">SHUTTLE_MAIL_JSON</span> environment variable). Keep it out of shared folders, as it holds the mail password:</p>
       <p class="code mail-path">{{ mail.path }}</p>
       <pre class="mail-sample">{
@@ -63,6 +63,12 @@
   "password": "an app password",
   "from": "{{ s.company_name }} Accounts &lt;accounts@yourcompany.com&gt;",
   "cc": ""
+}</pre>
+      <p class="muted">On Render's free instances outgoing SMTP is blocked; use an email API instead, e.g. Brevo:</p>
+      <pre class="mail-sample">{
+  "provider": "brevo",
+  "api_key": "xkeysib-...",
+  "from": "{{ s.company_name }} Accounts &lt;accounts@yourcompany.com&gt;"
 }</pre>
       <p class="muted">The file is read on every send, so no restart is needed.</p>
       {% endif %}

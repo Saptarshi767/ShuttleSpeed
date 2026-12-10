@@ -10,7 +10,7 @@ from collections import defaultdict, deque
 from functools import wraps
 from urllib.parse import urlparse
 
-from flask import abort, flash, redirect, request, session, url_for
+from flask import abort, current_app, flash, redirect, request, session, url_for
 from flask_login import current_user
 
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -56,11 +56,17 @@ def admin_required(view):
 
 
 def safe_next(target: str | None, fallback: str) -> str:
-    """Allow only same-site relative redirects."""
+    """Allow only same-site relative redirects, or absolute ones to this app's own subdomains."""
     if not target:
         return fallback
     parsed = urlparse(target)
-    if parsed.scheme or parsed.netloc or not target.startswith("/") or target.startswith("//"):
+    if parsed.scheme or parsed.netloc:
+        hostmap = current_app.extensions.get("shuttle_hosts")
+        if (hostmap is not None and parsed.scheme in ("http", "https")
+                and parsed.netloc.lower() in hostmap.hosts and "\\" not in target):
+            return target
+        return fallback
+    if not target.startswith("/") or target.startswith("//") or "\\" in target:
         return fallback
     return target
 

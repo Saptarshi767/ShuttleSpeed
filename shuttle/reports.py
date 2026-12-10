@@ -219,8 +219,8 @@ def build_period(start: date, end: date, vehicle_query: str | None = None,
 
 # --------------------------------------------------------------------------- Excel export
 
-HEADER_FILL = PatternFill("solid", fgColor="1E3A8A")
-SUB_FILL = PatternFill("solid", fgColor="E0E7FF")
+HEADER_FILL = PatternFill("solid", fgColor="13285A")   # ShuttleSpeed navy
+SUB_FILL = PatternFill("solid", fgColor="E6EAF4")
 TOTAL_FILL = PatternFill("solid", fgColor="FEF3C7")
 WHITE_BOLD = Font(bold=True, color="FFFFFF")
 BOLD = Font(bold=True)

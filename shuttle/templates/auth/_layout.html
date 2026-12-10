@@ -11,11 +11,11 @@
 ], ex_rules) %}
 <div class="signin">
   <section class="signin-about">
-    <a class="wordmark" href="{{ url_for('auth.login') }}">
-      <svg class="wordmark-mark" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="6" fill="var(--brand)"/><path d="M7 15h16" stroke="#e4eee8" stroke-width="2"/><circle cx="8" cy="15" r="3.4" fill="#fff"/><rect x="12.6" y="12.6" width="4.8" height="4.8" transform="rotate(45 15 15)" fill="#f3c27a"/><circle cx="22" cy="15" r="3.4" fill="#fff"/></svg>
-      <span><span class="wordmark-name">{{ brand }}</span><span class="wordmark-sub">Vehicle accounts</span></span>
+    <a class="signin-logo" href="{{ url_for('auth.login') }}">
+      <img src="{{ url_for('static', filename='img/logo-wide.png') }}" width="440" height="100"
+           alt="{{ brand }}: Faster Rides. Smarter Journeys.">
     </a>
-    <h1>What every shuttle is owed, worked out trip by trip.</h1>
+    <h1>What every shuttle is owed, worked out <em>trip by trip</em>.</h1>
     <p class="about-text">Upload the trip export and each vehicle-day is priced on its terms: a fixed amount for the first and last trip, a per-passenger rate for the rest, with the morning and evening cut-offs applied.</p>
     <figure class="signin-example">
       <h2>Example: a fixed vehicle with four trips</h2>
@@ -32,6 +32,7 @@
   </section>
   <section class="signin-form" id="content">
     <div class="signin-card">
+      <img class="signin-card-logo" src="{{ url_for('static', filename='img/logo-wordmark.png') }}" width="190" height="45" alt="{{ brand }}">
       {{ messages() }}
       {% block auth_content %}{% endblock %}
       <p class="signin-foot">Passwords are stored as salted hashes. You are signed out when you close the browser, unless you choose to stay signed in.</p>

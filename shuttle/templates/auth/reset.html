@@ -1,0 +1,36 @@
+{% extends "auth/_layout.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Reset password{% endblock %}
+{% block auth_content %}
+<h2>Choose a new password</h2>
+<p class="lede">Enter the 6-digit code from the email{% if email %} sent to <b>{{ email }}</b>{% endif %}, then your new password.</p>
+<form method="post" action="{{ url_for('auth.reset') }}" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="email">Email address</label>
+    <input class="input" id="email" name="email" type="email" value="{{ email }}" autocomplete="email" required {% if not email %}autofocus{% endif %}>
+  </div>
+  <div class="field">
+    <label for="code">Reset code</label>
+    <input class="input code-input" id="code" name="code" inputmode="numeric" pattern="[0-9]*" maxlength="7"
+           autocomplete="one-time-code" placeholder="123456" required {% if email %}autofocus{% endif %}>
+  </div>
+  <div class="field">
+    <label for="password">New password</label>
+    <div class="with-suffix">
+      <input class="input" id="password" name="password" type="password" autocomplete="new-password" required aria-describedby="pw-hint">
+      <button class="icon-btn" type="button" data-toggle-password="password" aria-label="Show password" aria-pressed="false">{{ icon("eye", 18) }}</button>
+    </div>
+    <div class="hint" id="pw-hint">At least 8 characters, with a letter and a number.</div>
+  </div>
+  <div class="field">
+    <label for="confirm">Confirm new password</label>
+    <input class="input" id="confirm" name="confirm" type="password" autocomplete="new-password" required>
+  </div>
+  <button class="btn btn-primary btn-block signin-submit" type="submit">Reset password</button>
+</form>
+<p class="signin-links">
+  <a href="{{ url_for('auth.forgot', email=email or None) }}">Send a new code</a>
+  <a href="{{ url_for('auth.login') }}">Back to sign in</a>
+</p>
+{% endblock %}

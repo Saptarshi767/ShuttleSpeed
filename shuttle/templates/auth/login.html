@@ -20,8 +20,12 @@
   </div>
   <div class="signin-row">
     <label class="check"><input type="checkbox" name="remember" value="1"> Keep me signed in for 14 days</label>
-    <span class="muted">Forgotten it? Ask an administrator to reset it.</span>
+    <a href="{{ url_for('auth.forgot') }}">Forgot password?</a>
   </div>
   <button class="btn btn-primary btn-block" type="submit">Sign in</button>
 </form>
+<div class="signin-alt">
+  <span>or</span>
+  <a class="btn btn-secondary btn-block" href="{{ url_for('auth.code_login', next=request.args.get('next')) }}">Email me a sign-in code</a>
+</div>
 {% endblock %}

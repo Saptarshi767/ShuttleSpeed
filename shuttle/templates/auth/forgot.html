@@ -1,0 +1,20 @@
+{% extends "auth/_layout.html" %}
+{% block title %}Forgot password{% endblock %}
+{% block auth_content %}
+<h2>Forgot your password?</h2>
+<p class="lede">Enter the email on your account. We'll send a 6-digit code so you can choose a new password.</p>
+<form method="post" action="{{ url_for('auth.forgot') }}" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="email">Email address</label>
+    <input class="input" id="email" name="email" type="email" value="{{ email }}" autocomplete="email"
+           placeholder="name@company.com" required autofocus>
+  </div>
+  <button class="btn btn-primary btn-block signin-submit" type="submit">Send reset code</button>
+</form>
+<p class="signin-links">
+  <a href="{{ url_for('auth.reset', email=email or None) }}">I already have a code</a>
+  <a href="{{ url_for('auth.login') }}">Back to sign in</a>
+</p>
+<p class="hint">Signing in with a phone number and no email? Ask an administrator to reset your password.</p>
+{% endblock %}

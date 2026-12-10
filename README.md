@@ -6,7 +6,7 @@ A small web app for a shuttle operator's accounts team. It reads the trip export
 - **Upload Excel, download Excel.** Upload the vehicle sheet, the trip export and (optionally) the revenue export. Download a payment workbook with a trip-by-trip audit sheet.
 - **Paid and pending.** Each vehicle shows its payout, how much is paid and how much is pending. **Pay** records the payment, creates an invoice (`INV-YYYYMM-0001`) and emails the PDF to the vendor.
 - **No pay.** Any trip can be marked "no pay" in the Trip ledger until its day is paid. Paid days are locked so they always match the invoice; an administrator can void a payment to unlock them.
-- **Users.** Sign in with email or phone number. There are two roles: Administrator and Accounts staff.
+- **Users.** Sign in with email or phone number and a password, or with a 6-digit code emailed to you. **Forgot password** emails a reset code. There are two roles: Administrator and Accounts staff.
 
 Deploying for a team: see **[DEPLOYMENT.md](DEPLOYMENT.md)** (Render + Supabase, or an office PC with Cloudflare Tunnel).
 
@@ -117,8 +117,12 @@ Everything is optional for local use. See [`.env.example`](.env.example). The ap
 | `DATABASE_URL` | SQLite at `instance/shuttle.db` | Postgres URL, e.g. from Supabase. `postgres://` and `postgresql://` are both accepted; SSL is turned on unless the URL says otherwise. |
 | `SHUTTLE_SECURE_COOKIES` | off | `1` when served over HTTPS. |
 | `SHUTTLE_BEHIND_PROXY` | off | `1` behind Render, Cloudflare Tunnel or another reverse proxy, so client IPs and HTTPS are seen correctly. |
-| `SHUTTLE_MAIL_JSON` | none | SMTP settings as JSON (see above). |
+| `SHUTTLE_MAIL_JSON` | none | Mail settings as JSON (see above). SMTP, or `{"provider": "brevo" \| "resend", "api_key": "...", "from": "..."}` to send over HTTPS. Also used for sign-in and password reset codes. |
 | `SHUTTLE_MAIL_CONFIG` | `~/.shuttle/mail.json` | A different path for the mail file. |
+| `SHUTTLE_ADMIN_EMAIL` | none | Creates this administrator on start-up if it doesn't exist, and closes the first-run setup page. |
+| `SHUTTLE_ADMIN_PASSWORD_HASH` | none | Werkzeug hash of the admin's starting password; it must be changed at first sign-in. Without it, use **Forgot password**. |
+| `SHUTTLE_BASE_DOMAIN` | none | e.g. `shuttlespeed.com`: serves sign-in on `auth.`, admin pages on `admin.` and the rest on `app.` (see DEPLOYMENT.md). |
+| `SHUTTLE_SUBDOMAINS` | `auth=auth,admin=admin,*=app` | Which blueprint goes on which subdomain. |
 | `HOST`, `PORT` | `127.0.0.1`, `5000` | Address for `python app.py`. |
 | `FLASK_DEBUG` | off | `1` for auto-reload and debug pages. Local only, never on a host. |
 
@@ -151,6 +155,10 @@ shuttle/
   billing.py                pricing rules for one vehicle-day (no Flask, easy to test)
   reports.py                period totals (vehicle x day) and the Excel export
   payments.py               paid / pending, recording payments, invoice PDF, email
+  mailer.py                 sending mail: SMTP, or the Brevo / Resend HTTPS APIs
+  otp.py                    emailed 6-digit codes for sign-in and password reset
+  hosts.py                  optional split over auth. / app. / admin. subdomains
+  cli.py                    flask sole-admin / set-password commands
   importers.py              Excel / CSV upload parsing and templates
   models.py                 database tables
   security.py               CSRF, login throttling, roles
@@ -175,7 +183,7 @@ shuttle/
 | Old `.xls` file | Open it in Excel and save as `.xlsx`. |
 | Too many sign-in attempts | Five wrong passwords lock that identifier for 10 minutes. Wait, or restart the app. |
 | Invoice email "failed" | The error is shown on the payment page. Check host, port, `security` and the app password, then press **Email invoice**. |
-| Forgotten admin password | Another administrator can reset it in **Users and access**. If you are the only one, stop the app, delete `instance/shuttle.db` (this deletes all data) and run the setup again. |
+| Forgotten password | **Forgot password?** on the sign-in page emails a reset code (needs email set up). Otherwise another administrator can reset it in **Users and access**, or run `flask --app app set-password you@example.com` on the server. |
 
 ---
 

@@ -8,7 +8,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%231f5a46'/%3E%3Cpath d='M5 12h14' stroke='%23e4eee8' stroke-width='2'/%3E%3Ccircle cx='6' cy='12' r='3' fill='%23fff'/%3E%3Ccircle cx='18' cy='12' r='3' fill='%23fff'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/png" sizes="32x32" href="{{ url_for('static', filename='img/favicon-32.png') }}">
+  <link rel="icon" type="image/png" sizes="192x192" href="{{ url_for('static', filename='img/icon-192.png') }}">
+  <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/apple-touch-icon.png') }}">
+  <meta name="theme-color" content="#13285a">
 </head>
 <body>
 <a class="skip-link" href="#content">Skip to content</a>
@@ -19,9 +22,9 @@
 {%- endmacro %}
 <div class="shell">
   <aside class="nav" id="nav" aria-label="Main navigation">
-    <a class="wordmark" href="{{ url_for('main.dashboard') }}">
-      <svg class="wordmark-mark" width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><rect width="30" height="30" rx="6" fill="var(--brand)"/><path d="M7 15h16" stroke="#e4eee8" stroke-width="2"/><circle cx="8" cy="15" r="3.4" fill="#fff"/><rect x="12.6" y="12.6" width="4.8" height="4.8" transform="rotate(45 15 15)" fill="#f3c27a"/><circle cx="22" cy="15" r="3.4" fill="#fff"/></svg>
-      <span><span class="wordmark-name">{{ brand }}</span><span class="wordmark-sub">Vehicle accounts</span></span>
+    <a class="wordmark wordmark-logo" href="{{ url_for('main.dashboard') }}">
+      <img src="{{ url_for('static', filename='img/logo-name.png') }}" width="168" height="28" alt="{{ brand }}">
+      <span class="wordmark-sub">Vehicle accounts</span>
     </a>
     <nav class="nav-links">
       <div class="nav-group">

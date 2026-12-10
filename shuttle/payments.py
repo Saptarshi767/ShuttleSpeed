@@ -4,20 +4,12 @@ A vehicle-day is either pending (priced, not paid) or paid (covered by a non-voi
 Paid days are locked: their trips cannot be edited, re-imported or marked "no payment"
 until the payment is voided. The invoice always uses the amounts snapshotted at payment time.
 
-Email is sent over SMTP using a JSON file kept outside the app folder:
-    %USERPROFILE%\\.shuttle\\mail.json   (or the path in SHUTTLE_MAIL_CONFIG)
-    {"host": "smtp.gmail.com", "port": 587, "security": "starttls",
-     "username": "accounts@example.com", "password": "app-password",
-     "from": "ShuttleSpeed Accounts <accounts@example.com>", "cc": ""}
-On a host, put the same JSON in the SHUTTLE_MAIL_JSON environment variable instead.
-Without either, the email is written to instance/outbox/<invoice>.eml instead of being sent.
+Email goes through shuttle.mailer (SMTP, or the Brevo / Resend HTTPS APIs); see that module
+for the settings. Without mail settings, the email is written to instance/outbox/<invoice>.eml.
 """
 from __future__ import annotations
 
-import json
 import os
-import smtplib
-import ssl
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from email.message import EmailMessage
@@ -26,6 +18,7 @@ from pathlib import Path
 
 from flask import current_app
 
+from . import mailer
 from .extensions import db
 from .models import Payment, PaymentDay, Vehicle, get_settings, utcnow
 
@@ -171,19 +164,30 @@ def invoice_pdf(payment: Payment) -> bytes:
             break
     else:  # core fonts cannot draw the rupee sign
         face, rupee = "helvetica", "Rs. "
-    ink, muted, green = (27, 34, 32), (100, 107, 103), (31, 90, 70)
+    # ShuttleSpeed logo colours: navy ink, red accent
+    ink, muted, navy, red = (18, 26, 46), (92, 100, 119), (19, 40, 90), (215, 38, 28)
     pdf.add_page()
 
-    # header
-    pdf.set_font(face, "B", 18); pdf.set_text_color(*ink)
-    pdf.cell(110, 9, company)
-    pdf.set_font(face, "B", 18); pdf.set_text_color(*green)
+    # header: the logo (name + tagline) on the left, "Invoice" and its number on the right
+    logo = Path(__file__).parent / "static" / "img" / "logo-wordmark.png"
+    top = pdf.get_y()
+    if logo.exists():
+        pdf.image(str(logo), x=16, y=top, w=62)
+    else:
+        pdf.set_font(face, "B", 18); pdf.set_text_color(*navy)
+        pdf.cell(110, 9, company)
+    pdf.set_xy(110, top)
+    pdf.set_font(face, "B", 18); pdf.set_text_color(*navy)
     pdf.cell(0, 9, "Invoice", align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_x(110)
     pdf.set_font(face, "", 9.5); pdf.set_text_color(*muted)
-    pdf.cell(110, 5, "Vehicle accounts")
     pdf.cell(0, 5, payment.invoice_no or "", align="R", new_x="LMARGIN", new_y="NEXT")
-    pdf.ln(6)
-    pdf.set_draw_color(203, 197, 184); pdf.line(16, pdf.get_y(), 194, pdf.get_y()); pdf.ln(5)
+    pdf.set_x(110)
+    pdf.cell(0, 5, f"{company} vehicle accounts", align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_y(top + 19)
+    pdf.set_draw_color(*navy); pdf.set_line_width(0.5); pdf.line(16, pdf.get_y(), 194, pdf.get_y())
+    pdf.set_draw_color(*red); pdf.line(16, pdf.get_y(), 40, pdf.get_y())
+    pdf.set_line_width(0.2); pdf.ln(5)
 
     # parties and terms
     def block(x, title, rows):
@@ -211,7 +215,7 @@ def invoice_pdf(payment: Payment) -> bytes:
 
     # day lines
     widths = [30, 14, 20, 58, 0]
-    pdf.set_fill_color(250, 249, 246); pdf.set_font(face, "B", 9); pdf.set_text_color(*muted)
+    pdf.set_fill_color(240, 243, 249); pdf.set_font(face, "B", 9); pdf.set_text_color(*navy)
     for w, h, align in zip(widths, ["Date", "Trips", "Passengers", "How the day was priced", "Amount"],
                            ["L", "R", "R", "L", "R"]):
         pdf.cell(w or 0, 7, h, fill=True, align=align, new_x="RIGHT" if w else "LMARGIN", new_y="TOP" if w else "NEXT")
@@ -234,7 +238,7 @@ def invoice_pdf(payment: Payment) -> bytes:
         pdf.set_font(face, "B", 9.5); pdf.set_text_color(*ink)
         pdf.cell(0, 7, _inr(d.amount, rupee), align="R")
         pdf.set_y(y + row_h)
-        pdf.set_draw_color(228, 224, 215); pdf.line(16, pdf.get_y(), 194, pdf.get_y())
+        pdf.set_draw_color(224, 228, 237); pdf.line(16, pdf.get_y(), 194, pdf.get_y())
 
     # totals
     pdf.ln(3)
@@ -243,11 +247,11 @@ def invoice_pdf(payment: Payment) -> bytes:
                                ("Total paid", payment.amount, True)):
         pdf.set_x(110)
         if bold:
-            pdf.set_draw_color(*ink); pdf.line(110, pdf.get_y(), 194, pdf.get_y()); pdf.ln(1.5); pdf.set_x(110)
+            pdf.set_draw_color(*navy); pdf.line(110, pdf.get_y(), 194, pdf.get_y()); pdf.ln(1.5); pdf.set_x(110)
         pdf.set_font(face, "B" if bold else "", 11 if bold else 9.5)
-        pdf.set_text_color(*(ink if bold else muted))
+        pdf.set_text_color(*(navy if bold else muted))
         pdf.cell(44, 7, label)
-        pdf.set_text_color(*ink)
+        pdf.set_text_color(*(navy if bold else ink))
         pdf.cell(0, 7, _inr(value, rupee), align="R", new_x="LMARGIN", new_y="NEXT")
     pdf.set_x(110); pdf.set_font(face, "", 9); pdf.set_text_color(*muted)
     pdf.cell(0, 5, f"{payment.trips} trips, {payment.passengers} passengers", new_x="LMARGIN", new_y="NEXT")
@@ -265,34 +269,9 @@ def invoice_pdf(payment: Payment) -> bytes:
 # --------------------------------------------------------------------------- email
 
 
-def mail_config_path() -> Path:
-    custom = os.environ.get("SHUTTLE_MAIL_CONFIG")
-    return Path(custom) if custom else Path.home() / ".shuttle" / "mail.json"
-
-
-def mail_config() -> dict | None:
-    """SHUTTLE_MAIL_JSON (the JSON itself, for hosted deploys) wins over the mail.json file."""
-    raw = os.environ.get("SHUTTLE_MAIL_JSON")
-    if not raw:
-        path = mail_config_path()
-        if not path.exists():
-            return None
-        try:
-            raw = path.read_text(encoding="utf-8")
-        except OSError:
-            return None
-    try:
-        cfg = json.loads(raw)
-    except ValueError:
-        return None
-    return cfg if isinstance(cfg, dict) and cfg.get("host") and cfg.get("from") else None
-
-
-def mail_status() -> dict:
-    cfg = mail_config()
-    return {"ready": cfg is not None, "path": str(mail_config_path()),
-            "from_env": bool(os.environ.get("SHUTTLE_MAIL_JSON")),
-            "sender": cfg.get("from") if cfg else None, "host": cfg.get("host") if cfg else None}
+mail_config_path = mailer.config_path
+mail_config = mailer.config
+mail_status = mailer.status
 
 
 def _message(payment: Payment, sender: str, cc: str | None) -> EmailMessage:
@@ -342,22 +321,10 @@ def send_invoice(payment: Payment) -> str:
         return payment.email_status
     msg = _message(payment, cfg["from"], cfg.get("cc") or None)
     try:
-        port = int(cfg.get("port") or 587)
-        security = (cfg.get("security") or "starttls").lower()
-        context = ssl.create_default_context()
-        if security == "ssl":
-            server = smtplib.SMTP_SSL(cfg["host"], port, timeout=25, context=context)
-        else:
-            server = smtplib.SMTP(cfg["host"], port, timeout=25)
-        with server:
-            if security == "starttls":
-                server.starttls(context=context)
-            if cfg.get("username"):
-                server.login(cfg["username"], cfg.get("password") or "")
-            server.send_message(msg)
-    except (OSError, smtplib.SMTPException) as exc:
+        mailer.send(msg, cfg)
+    except mailer.MailError as exc:
         payment.email_status = "failed"
-        payment.email_error = f"{exc.__class__.__name__}: {exc}"[:400]
+        payment.email_error = str(exc)[:400]
     else:
         payment.email_status, payment.email_error = "sent", None
         payment.emailed_at = utcnow()

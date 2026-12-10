@@ -6,7 +6,9 @@ import secrets
 from datetime import date, timedelta
 from pathlib import Path
 
-from flask import Flask, render_template
+from flask import Flask, has_request_context, render_template, request
+from sqlalchemy import text
+from werkzeug.security import generate_password_hash
 
 from .extensions import db, login_manager
 
@@ -60,8 +62,52 @@ def database_url(raw: str | None, instance_path: str) -> tuple[str, dict]:
     return url, {}
 
 
+class ShuttleFlask(Flask):
+    """Flask whose url_for puts the right subdomain on links when hosts.py is switched on."""
+
+    def url_for(self, /, endpoint: str, *, _anchor=None, _method=None, _scheme=None, _external=None, **values):
+        hostmap = self.extensions.get("shuttle_hosts")
+        if hostmap is None or not has_request_context():
+            return super().url_for(endpoint, _anchor=_anchor, _method=_method, _scheme=_scheme,
+                                   _external=_external, **values)
+        full = endpoint
+        if endpoint.startswith("."):
+            full = f"{request.blueprint}{endpoint}" if request.blueprint else endpoint[1:]
+        target = hostmap.host_for(full)
+        if target is None or (target == request.host.lower() and not _external):
+            return super().url_for(endpoint, _anchor=_anchor, _method=_method, _scheme=_scheme,
+                                   _external=_external, **values)
+        path = super().url_for(endpoint, _anchor=_anchor, _method=_method, **values)
+        return f"{_scheme or request.scheme}://{target}{path}"
+
+
+def _bootstrap_admin(app: Flask) -> None:
+    """Make sure the administrator named by SHUTTLE_ADMIN_EMAIL exists (hosted deploys).
+
+    With SHUTTLE_ADMIN_PASSWORD_HASH (a werkzeug hash) that is the starting password and the
+    admin must change it after signing in; without it the admin sets one with "Forgot password".
+    """
+    from .models import User
+    from .security import normalize_email
+    email = normalize_email(os.environ.get("SHUTTLE_ADMIN_EMAIL"))
+    if not email:
+        return
+    user = User.query.filter_by(email=email).first()
+    if user is None:
+        user = User(name=os.environ.get("SHUTTLE_ADMIN_NAME") or "Administrator", email=email,
+                    role="admin", active=True, must_change_password=True)
+        pw_hash = (os.environ.get("SHUTTLE_ADMIN_PASSWORD_HASH") or "").strip()
+        user.password_hash = pw_hash or generate_password_hash(secrets.token_urlsafe(32))
+        db.session.add(user)
+        db.session.commit()
+        app.logger.info("Created administrator %s", email)
+    elif not user.is_admin or not user.active:
+        user.role, user.active = "admin", True
+        db.session.commit()
+
+
 def create_app(config: dict | None = None) -> Flask:
-    app = Flask(__name__, instance_relative_config=True)
+    app = ShuttleFlask(__name__, instance_relative_config=True)
     Path(app.instance_path).mkdir(parents=True, exist_ok=True)
     db_url, engine_options = database_url(os.environ.get("DATABASE_URL"), app.instance_path)
     app.config.update(
@@ -90,8 +136,15 @@ def create_app(config: dict | None = None) -> Flask:
     db.init_app(app)
     login_manager.init_app(app)
 
-    from . import security
+    # host routing runs before CSRF and sign-in checks, so wrong-host requests move first
+    from . import hosts, security
+    hosts.init_app(app, hosts.from_env())
     security.init_app(app)
+
+    @app.route("/healthz")
+    def healthz():
+        db.session.execute(text("SELECT 1"))
+        return {"status": "ok"}
 
     from .views import admin, auth, fleet, main, payments, trips
     for module in (auth, main, fleet, trips, payments, admin):
@@ -102,6 +155,10 @@ def create_app(config: dict | None = None) -> Flask:
         db.create_all()
         models.upgrade_schema()
         models.ensure_default_settings()
+        _bootstrap_admin(app)
+
+    from . import cli
+    cli.init_app(app)
 
     app.jinja_env.filters["inr"] = format_inr
     app.jinja_env.globals.update(billing=billing, today=date.today)

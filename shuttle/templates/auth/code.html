@@ -1,0 +1,42 @@
+{% extends "auth/_layout.html" %}
+{% block title %}Sign in with a code{% endblock %}
+{% block auth_content %}
+{% set next_url = request.args.get('next') %}
+{% if step == "verify" %}
+<h2>Check your email</h2>
+<p class="lede">Enter the 6-digit code sent to <b>{{ email }}</b>. It expires in 10 minutes.</p>
+<form method="post" action="{{ url_for('auth.code_login', next=next_url) }}" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="step" value="verify">
+  <input type="hidden" name="email" value="{{ email }}">
+  <div class="field">
+    <label for="code">Sign-in code</label>
+    <input class="input code-input" id="code" name="code" inputmode="numeric" pattern="[0-9]*" maxlength="7"
+           autocomplete="one-time-code" placeholder="123456" required autofocus>
+  </div>
+  <div class="signin-row">
+    <label class="check"><input type="checkbox" name="remember" value="1"> Keep me signed in for 14 days</label>
+  </div>
+  <button class="btn btn-primary btn-block" type="submit">Sign in</button>
+</form>
+<form method="post" action="{{ url_for('auth.code_login', next=next_url) }}" class="signin-links">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="email" value="{{ email }}">
+  <button class="btn btn-quiet" type="submit">Send a new code</button>
+  <a href="{{ url_for('auth.login', next=next_url) }}">Use my password instead</a>
+</form>
+{% else %}
+<h2>Sign in with a code</h2>
+<p class="lede">We'll email you a 6-digit code. No password needed.</p>
+<form method="post" action="{{ url_for('auth.code_login', next=next_url) }}" novalidate>
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <div class="field">
+    <label for="email">Email address</label>
+    <input class="input" id="email" name="email" type="email" value="{{ email }}" autocomplete="email"
+           placeholder="name@company.com" required autofocus>
+  </div>
+  <button class="btn btn-primary btn-block signin-submit" type="submit">Email me a code</button>
+</form>
+<p class="signin-links"><a href="{{ url_for('auth.login', next=next_url) }}">Back to sign in</a></p>
+{% endif %}
+{% endblock %}

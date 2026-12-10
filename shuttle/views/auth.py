@@ -3,6 +3,7 @@ from __future__ import annotations
 from flask import Blueprint, flash, redirect, render_template, request, session, url_for
 from flask_login import current_user, login_required, login_user, logout_user
 
+from .. import otp
 from ..extensions import db
 from ..models import User, utcnow
 from ..security import (login_throttle, normalize_email, normalize_phone, parse_identifier,
@@ -101,16 +102,158 @@ def login():
             flash("This account is disabled. Contact your administrator.", "error")
         else:
             login_throttle.reset(throttle_key)
-            session.pop("_csrf", None)
-            remember = bool(request.form.get("remember"))
-            # Without "keep me signed in" the session cookie ends when the browser closes,
-            # so the next visit starts at the sign-in page.
-            session.permanent = remember
-            login_user(user, remember=remember)
-            user.last_login_at = utcnow()
-            db.session.commit()
-            return redirect(safe_next(request.args.get("next"), url_for("main.dashboard")))
+            return _start_session(user, bool(request.form.get("remember")))
     return render_template("auth/login.html", identifier=identifier)
+
+
+def _start_session(user: User, remember: bool):
+    """Sign `user` in and return the redirect to where they were going."""
+    session.pop("_csrf", None)
+    # Without "keep me signed in" the session cookie ends when the browser closes.
+    session.permanent = remember
+    login_user(user, remember=remember)
+    user.last_login_at = utcnow()
+    db.session.commit()
+    if user.must_change_password:
+        return redirect(url_for("auth.change_password"))
+    return redirect(safe_next(request.args.get("next"), url_for("main.dashboard")))
+
+
+def _user_by_email(raw: str | None) -> User | None:
+    email = normalize_email(raw)
+    if not email:
+        return None
+    user = User.query.filter_by(email=email).first()
+    return user if user is not None and user.is_active else None
+
+
+CODE_SENT = ("If {email} belongs to an account, a 6-digit code is on its way. It expires in 10 minutes. "
+             "Codes can be requested once a minute.")
+CODE_FLASH = {
+    "saved": ("Email is not set up on this server yet, so the code could not be sent. Ask your administrator.", "error"),
+    "failed": ("We couldn't send the email just now. Please try again in a few minutes.", "error"),
+}
+
+
+def _send_code(purpose: str, email_raw: str) -> str | None:
+    """Send a code if the email has an account. Always returns the normalised email shown back."""
+    email = normalize_email(email_raw)
+    if not email:
+        flash("Enter a valid email address.", "error")
+        return None
+    throttle_key = f"send|{request.remote_addr}"
+    if login_throttle.blocked(throttle_key):
+        flash("Too many requests. Please wait 10 minutes and try again.", "error")
+        return None
+    login_throttle.fail(throttle_key)  # counts sends per address, 5 per 10 minutes
+    user = _user_by_email(email)
+    outcome = otp.issue(user, purpose) if user is not None else "sent"
+    if outcome in CODE_FLASH:
+        flash(*CODE_FLASH[outcome])
+    else:
+        flash(CODE_SENT.format(email=email), "info")
+    return email
+
+
+@bp.route("/login/code", methods=["GET", "POST"])
+def code_login():
+    """Sign in with a code emailed to you instead of a password."""
+    if current_user.is_authenticated:
+        return redirect(url_for("main.dashboard"))
+    email = (request.values.get("email") or "").strip()
+    if request.method == "POST":
+        if request.form.get("step") == "verify":
+            throttle_key = f"code|{request.remote_addr}|{email.lower()}"
+            if login_throttle.blocked(throttle_key):
+                flash("Too many wrong codes. Please wait 10 minutes and ask for a new one.", "error")
+                return render_template("auth/code.html", email=email, step="verify"), 429
+            user = _user_by_email(email)
+            if user is not None and otp.verify(user, "login", request.form.get("code")):
+                login_throttle.reset(throttle_key)
+                return _start_session(user, bool(request.form.get("remember")))
+            login_throttle.fail(throttle_key)
+            flash("That code is wrong or has expired. Check the latest email, or ask for a new code.", "error")
+            return render_template("auth/code.html", email=email, step="verify")
+        sent_to = _send_code("login", email)
+        if sent_to:
+            return render_template("auth/code.html", email=sent_to, step="verify")
+    return render_template("auth/code.html", email=email, step="request")
+
+
+@bp.route("/forgot", methods=["GET", "POST"])
+def forgot():
+    email = (request.values.get("email") or "").strip()
+    if request.method == "POST":
+        sent_to = _send_code("reset", email)
+        if sent_to:
+            return redirect(url_for("auth.reset", email=sent_to))
+    return render_template("auth/forgot.html", email=email)
+
+
+@bp.route("/reset", methods=["GET", "POST"])
+def reset():
+    """Enter the emailed code and choose a new password."""
+    email = (request.values.get("email") or "").strip()
+    if request.method == "POST":
+        throttle_key = f"reset|{request.remote_addr}|{email.lower()}"
+        password, confirm = request.form.get("password") or "", request.form.get("confirm") or ""
+        problems = password_problems(password)
+        if login_throttle.blocked(throttle_key):
+            flash("Too many wrong codes. Please wait 10 minutes and ask for a new one.", "error")
+        elif problems:
+            flash("Password needs " + ", ".join(problems) + ".", "error")
+        elif password != confirm:
+            flash("Passwords do not match.", "error")
+        else:
+            user = _user_by_email(email)
+            if user is not None and otp.verify(user, "reset", request.form.get("code")):
+                login_throttle.reset(throttle_key)
+                user.set_password(password)  # also signs out every other session
+                user.must_change_password = False
+                db.session.commit()
+                if current_user.is_authenticated:
+                    session.clear()
+                    logout_user()
+                flash("Password changed. Sign in with your new password.", "success")
+                return redirect(url_for("auth.login"))
+            login_throttle.fail(throttle_key)
+            flash("That code is wrong or has expired. Check the latest email, or ask for a new code.", "error")
+    return render_template("auth/reset.html", email=email)
+
+
+@bp.route("/password", methods=["GET", "POST"])
+@login_required
+def change_password():
+    """Choose a new password: required after signing in with a starting password."""
+    user: User = current_user
+    if request.method == "POST":
+        password, confirm = request.form.get("password") or "", request.form.get("confirm") or ""
+        problems = password_problems(password)
+        if not user.must_change_password and not user.check_password(request.form.get("current_password") or ""):
+            flash("Current password is incorrect.", "error")
+        elif problems:
+            flash("Password needs " + ", ".join(problems) + ".", "error")
+        elif password != confirm:
+            flash("Passwords do not match.", "error")
+        elif user.check_password(password):
+            flash("Choose a password different from the current one.", "error")
+        else:
+            user.set_password(password)
+            user.must_change_password = False
+            db.session.commit()
+            login_user(user)  # refresh the session id after the password change
+            flash("Password changed.", "success")
+            return redirect(url_for("main.dashboard"))
+    return render_template("auth/password.html", user=user)
+
+
+@bp.before_app_request
+def _require_new_password():
+    """Keep a user with a starting password on the change-password page until they set one."""
+    if (current_user.is_authenticated and current_user.must_change_password
+            and request.endpoint not in ("auth.change_password", "auth.logout", "static", "healthz")):
+        return redirect(url_for("auth.change_password"))
+    return None
 
 
 @bp.route("/logout", methods=["POST"])

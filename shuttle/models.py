@@ -25,6 +25,8 @@ class User(UserMixin, db.Model):
     active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
     last_login_at = db.Column(db.DateTime, nullable=True)
+    # set for a starting password; the user must choose a new one after signing in
+    must_change_password = db.Column(db.Boolean, nullable=False, default=False)
 
     ROLES = {"admin": "Administrator", "staff": "Accounts staff"}
 
@@ -63,6 +65,23 @@ def load_user(raw_id: str):
     if user is None or user.password_hash[-16:] != fragment:
         return None
     return user
+
+
+class AuthCode(db.Model):
+    """A one-time 6-digit code sent by email, for signing in or resetting a password.
+    Only an HMAC of the code is stored."""
+    __tablename__ = "auth_codes"
+
+    PURPOSES = ("login", "reset")
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    purpose = db.Column(db.String(10), nullable=False)
+    code_hash = db.Column(db.String(64), nullable=False)
+    attempts = db.Column(db.Integer, nullable=False, default=0)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    used_at = db.Column(db.DateTime, nullable=True)
 
 
 class Vehicle(db.Model):
@@ -236,13 +255,18 @@ class PaymentDay(db.Model):
 
 
 def upgrade_schema() -> None:
-    """Add columns introduced after the first release to an existing SQLite database."""
+    """Add columns introduced after the first release to an existing database."""
     inspector = db.inspect(db.engine)
-    have = {c["name"] for c in inspector.get_columns("vehicles")}
+    added = {
+        "vehicles": (("vendor_email", "VARCHAR(255)"), ("vendor_phone", "VARCHAR(20)")),
+        "users": (("must_change_password", "BOOLEAN NOT NULL DEFAULT FALSE"),),
+    }
     with db.engine.begin() as conn:
-        for name, ddl in (("vendor_email", "VARCHAR(255)"), ("vendor_phone", "VARCHAR(20)")):
-            if name not in have:
-                conn.exec_driver_sql(f"ALTER TABLE vehicles ADD COLUMN {name} {ddl}")
+        for table, columns in added.items():
+            have = {c["name"] for c in inspector.get_columns(table)}
+            for name, ddl in columns:
+                if name not in have:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
 
 
 DEFAULT_SETTINGS = {

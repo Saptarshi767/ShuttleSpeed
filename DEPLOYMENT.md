@@ -58,8 +58,20 @@ You don't need to create any tables: the app creates them on first start.
 2. **New → Blueprint** → pick the `ShuttleSpeed` repository → Render reads `render.yaml`.
 3. Render asks for the values marked `sync: false`:
    - `DATABASE_URL`: the Supabase Session pooler URI from step 1.
-   - `SHUTTLE_MAIL_JSON`: the one-line mail JSON (you can leave it empty and add it later).
+   - `SHUTTLE_ADMIN_PASSWORD_HASH`: hash of the administrator's starting password (see *First sign-in*). Leave empty to set the password with **Forgot password** instead.
+   - `SHUTTLE_MAIL_JSON`: the one-line mail JSON. On the **free** instance use an HTTPS provider (below); you can add it later.
+   - `SHUTTLE_BASE_DOMAIN`: leave empty until the subdomains are set up (step 4).
 4. **Apply.** The first build takes a few minutes.
+
+The blueprint uses the **free** instance, one gunicorn worker with 4 threads (fits in 512 MB) and creates `admin@shuttlespeed.com` (`SHUTTLE_ADMIN_EMAIL`) as the administrator on first start. With the admin created, the first-run setup page stays closed.
+
+**Free instance limits.** It sleeps after 15 minutes without visits; the next visit waits about a minute. It also **blocks outgoing SMTP** (ports 25/465/587), so Gmail SMTP will not work there. Use an email API over HTTPS instead, for example [Brevo](https://www.brevo.com) (free daily allowance, verify a single sender address) or [Resend](https://resend.com) (verify your domain):
+
+```json
+{"provider":"brevo","api_key":"xkeysib-...","from":"ShuttleSpeed Accounts <admin@shuttlespeed.com>","cc":""}
+```
+
+The same settings send invoices and the sign-in / password reset codes. Move to the Starter instance to keep it awake (SMTP then works too).
 
 **Or set it up by hand:** **New → Web Service** → connect the repo, then:
 
@@ -68,9 +80,9 @@ You don't need to create any tables: the app creates them on first start.
 | Language | Python 3 |
 | Branch | `main` |
 | Build command | `pip install -r requirements.txt` |
-| Start command | `gunicorn app:app --preload --workers 2 --timeout 120 --bind 0.0.0.0:$PORT` |
-| Instance type | **Starter** (or larger). The free instance sleeps when idle and is slow to wake. |
-| Health check path | `/login` |
+| Start command | `gunicorn app:app --preload --workers 1 --threads 4 --timeout 120 --bind 0.0.0.0:$PORT` |
+| Instance type | **Free** to start; **Starter** stays awake and allows SMTP. |
+| Health check path | `/healthz` |
 
 Then add these under **Environment**:
 
@@ -81,23 +93,49 @@ Then add these under **Environment**:
 | `SHUTTLE_SECURE_COOKIES` | `1` |
 | `SHUTTLE_BEHIND_PROXY` | `1` |
 | `DATABASE_URL` | Supabase Session pooler URI |
+| `SHUTTLE_ADMIN_EMAIL` | `admin@shuttlespeed.com` |
+| `SHUTTLE_ADMIN_PASSWORD_HASH` | hash of the starting password (optional) |
 | `SHUTTLE_MAIL_JSON` | one-line mail JSON |
+| `SHUTTLE_BASE_DOMAIN` | empty until step 4 |
 
-Render's **Hobby** workspace ($0) is enough. You pay only for the instance; the Pro workspace is for bigger teams.
+Render's **Hobby** workspace ($0) is enough.
 
 ### 3. First sign-in
 
-1. Open the `https://shuttlespeed-xxxx.onrender.com` address Render shows.
-2. You get **Create the administrator**. Create your account. Do this straight away, because until an admin exists, anyone who finds the address can create one.
-3. **Payment rules:** check the rates and cut-offs. **Invoice email** should say "Invoices are sent from …".
-4. Upload the vehicle file, trips and revenue, then add vendor emails.
-5. Test with one payment to yourself: give one vehicle your own email as vendor email, press **Pay**, and check the invoice arrives. Void that payment afterwards if it wasn't real.
+1. Make the starting-password hash on your PC (the password itself never goes to Render):
+   ```powershell
+   .venv\Scripts\python.exe -c "from werkzeug.security import generate_password_hash as h; import getpass; print(h(getpass.getpass()))"
+   ```
+   Paste the printed `scrypt:...` line into `SHUTTLE_ADMIN_PASSWORD_HASH`.
+2. Open the `https://shuttlespeed-xxxx.onrender.com` address Render shows and sign in as `admin@shuttlespeed.com` with that password. You are asked to choose your own password straight away.
+3. Check **Forgot password?** and **Email me a sign-in code** both deliver a code (needs `SHUTTLE_MAIL_JSON`).
+4. **Payment rules:** check the rates and cut-offs. **Email** should say "… are sent from …".
+5. Upload the vehicle file, trips and revenue, then add vendor emails, and add the team under **Users and access**.
+6. Test with one payment to yourself: give one vehicle your own email as vendor email, press **Pay**, and check the invoice arrives. Void that payment afterwards if it wasn't real.
 
-### 4. Your own domain (optional)
+To make one email the **only** account (removing every other user, keeping their payments and uploads), run against the database:
+```powershell
+$env:DATABASE_URL = "<Supabase session pooler URI>"
+.venv\Scripts\flask.exe --app app sole-admin admin@shuttlespeed.com
+```
 
-1. In Render: service → **Settings → Custom Domains** → add `accounts.yourcompany.com`.
-2. At your DNS provider (Cloudflare DNS is free): add the **CNAME** Render shows, pointing to `shuttlespeed-xxxx.onrender.com`. If the DNS is on Cloudflare, set the record to **DNS only** (grey cloud) until Render shows the certificate as issued.
-3. Render issues the HTTPS certificate automatically.
+### 4. Subdomains on your own domain
+
+With `SHUTTLE_BASE_DOMAIN=shuttlespeed.com` the app splits itself over three hosts and keeps one sign-in across them (the cookie is set on `shuttlespeed.com`):
+
+| Host | Pages |
+|---|---|
+| `auth.shuttlespeed.com` | sign in, email code, forgot / reset password, change password, sign out |
+| `app.shuttlespeed.com` | dashboard, reports, trip ledger, payments, uploads, vehicles, routes, your account |
+| `admin.shuttlespeed.com` | payment rules, users and access |
+
+Visits to the wrong host, the bare domain or the `onrender.com` address are redirected to the right one (`/healthz` answers everywhere for Render's health check).
+
+1. In Render: service → **Settings → Custom Domains** → add `app.shuttlespeed.com`, `auth.shuttlespeed.com` and `admin.shuttlespeed.com`.
+2. At your DNS provider add a **CNAME** for each (`app`, `auth`, `admin`) pointing to `shuttlespeed-xxxx.onrender.com`. On Cloudflare, keep them **DNS only** (grey cloud) until Render shows the certificates as issued.
+3. When Render shows all three as verified, set `SHUTTLE_BASE_DOMAIN=shuttlespeed.com` in **Environment** and save (Render redeploys).
+
+If your Render workspace allows fewer custom domains, keep the admin pages on `app.`: set `SHUTTLE_SUBDOMAINS=auth=auth,*=app` and add only `app.` and `auth.`.
 
 ### 5. Updating
 
@@ -184,7 +222,7 @@ A new deployment starts empty and asks you to create the administrator. Upload t
 
 ## Go-live checklist
 
-- [ ] Administrator created straight after the first deploy
+- [ ] Signed in as `admin@shuttlespeed.com` and replaced the starting password; forgot-password and email-code sign-in deliver codes
 - [ ] `SHUTTLE_SECRET_KEY` set and kept stable; `SHUTTLE_SECURE_COOKIES=1`; `SHUTTLE_BEHIND_PROXY=1`
 - [ ] Database on a plan that does not pause and has backups (Supabase Pro / Render paid / nightly SQLite copy)
 - [ ] Payment rules checked: fixed amounts, per-passenger rates, 10:00 / 15:30 cut-offs, billable statuses
