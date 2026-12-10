@@ -176,7 +176,14 @@ def create_app(config: dict | None = None) -> Flask:
     cli.init_app(app)
 
     app.jinja_env.filters["inr"] = format_inr
-    app.jinja_env.globals.update(billing=billing, today=date.today)
+
+    def ist(value, fmt: str = "%d %b %Y, %H:%M") -> str:
+        """{{ stamp|ist }} -> '10 Dec 2026, 22:32' in Indian Standard Time."""
+        local = models.to_ist(value)
+        return local.strftime(fmt) if local else ""
+
+    app.jinja_env.filters["ist"] = ist
+    app.jinja_env.globals.update(billing=billing, today=models.local_today)
 
     @app.context_processor
     def _brand():

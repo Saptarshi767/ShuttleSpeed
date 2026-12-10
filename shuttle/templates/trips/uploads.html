@@ -49,11 +49,11 @@
   {% if logs %}
   <div class="panel table-wrap">
     <table class="table table-dense">
-      <thead><tr><th scope="col">When (UTC)</th><th scope="col">File</th><th scope="col" class="num">Rows</th><th scope="col" class="num">Added</th><th scope="col" class="num">Updated</th><th scope="col" class="num">Skipped</th><th scope="col">Summary</th><th scope="col">By</th></tr></thead>
+      <thead><tr><th scope="col">When (IST)</th><th scope="col">File</th><th scope="col" class="num">Rows</th><th scope="col" class="num">Added</th><th scope="col" class="num">Updated</th><th scope="col" class="num">Skipped</th><th scope="col">Summary</th><th scope="col">By</th></tr></thead>
       <tbody>
       {% for log in logs %}
         <tr>
-          <td class="nowrap">{{ log.created_at.strftime('%d %b %Y, %H:%M') }}</td>
+          <td class="nowrap">{{ log.created_at|ist }}</td>
           <td><span class="strong">{{ log.filename }}</span><span class="sub">{{ kinds[log.kind][0] if log.kind in kinds else log.kind|capitalize }}</span></td>
           <td class="num">{{ log.rows_read|inr }}</td>
           <td class="num">{{ log.inserted|inr }}</td>

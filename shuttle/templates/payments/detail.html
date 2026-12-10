@@ -28,7 +28,7 @@
       <dt>Reference</dt><dd>{{ p.reference or '—' }}</dd>
       <dt>Recorded by</dt><dd>{{ p.paid_by.name if p.paid_by else '—' }}</dd>
       <dt>Invoice email</dt><dd>
-        {% if p.email_status == 'sent' %}<span class="tag tag-fixed">Emailed</span> {{ p.emailed_at.strftime('%d %b %Y, %H:%M') }} UTC
+        {% if p.email_status == 'sent' %}<span class="tag tag-fixed">Emailed</span> {{ p.emailed_at|ist }} IST
         {% elif p.email_status == 'failed' %}<span class="tag tag-danger">Failed</span>
         {% else %}<span class="tag tag-capacity">{{ p.email_label }}</span>{% endif %}
         {% if p.email_error %}<span class="sub">{{ p.email_error }}</span>{% endif %}
@@ -41,7 +41,7 @@
     </dl>
   </div>
   {% if p.note %}<p class="notice pay-note">{{ p.note }}</p>{% endif %}
-  {% if p.is_void %}<p class="notice pay-note">Voided {{ p.voided_at.strftime('%d %b %Y, %H:%M') }} UTC by {{ p.voided_by.name if p.voided_by else '—' }}: {{ p.void_reason }}. These days are pending again.</p>{% endif %}
+  {% if p.is_void %}<p class="notice pay-note">Voided {{ p.voided_at|ist }} IST by {{ p.voided_by.name if p.voided_by else '—' }}: {{ p.void_reason }}. These days are pending again.</p>{% endif %}
 </section>
 
 <section class="panel" aria-labelledby="pd-h">

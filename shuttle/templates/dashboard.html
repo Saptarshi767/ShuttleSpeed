@@ -158,10 +158,10 @@
   {% if recent_uploads %}
   <div class="panel table-wrap">
     <table class="table table-dense">
-      <thead><tr><th scope="col">When (UTC)</th><th scope="col">File</th><th scope="col">Result</th><th scope="col">By</th></tr></thead>
+      <thead><tr><th scope="col">When (IST)</th><th scope="col">File</th><th scope="col">Result</th><th scope="col">By</th></tr></thead>
       <tbody>
       {% for log in recent_uploads %}
-        <tr><td class="nowrap">{{ log.created_at.strftime('%d %b, %H:%M') }}</td><td><span class="strong">{{ log.filename }}</span><span class="sub">{{ log.kind|capitalize }}</span></td><td>{{ log.message }}</td><td class="nowrap">{{ log.user.name if log.user else '—' }}</td></tr>
+        <tr><td class="nowrap">{{ log.created_at|ist('%d %b, %H:%M') }}</td><td><span class="strong">{{ log.filename }}</span><span class="sub">{{ log.kind|capitalize }}</span></td><td>{{ log.message }}</td><td class="nowrap">{{ log.user.name if log.user else '—' }}</td></tr>
       {% endfor %}
       </tbody>
     </table>

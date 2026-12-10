@@ -10,7 +10,7 @@ from flask_login import current_user, login_required
 from .. import payments as pay
 from ..extensions import db
 from ..importers import clean_vehicle, to_date
-from ..models import Payment
+from ..models import Payment, local_today
 from ..reports import resolve_range
 from ..security import admin_required
 
@@ -57,11 +57,11 @@ def new():
         abort(404)
     start, end = resolve_range(request.values)
     if request.method == "POST":
-        paid_on = to_date(request.form.get("paid_on")) or date.today()
+        paid_on = to_date(request.form.get("paid_on")) or local_today()
         reference = (request.form.get("reference") or "").strip()[:80]
         note = (request.form.get("note") or "").strip()[:1000]
         errors = []
-        if paid_on > date.today():
+        if paid_on > local_today():
             errors.append("The payment date cannot be in the future.")
         if not errors:
             try:
@@ -85,7 +85,7 @@ def new():
         abort(404)
     return render_template("payments/new.html", number=number, period=period, vehicle=vehicle, lines=lines,
                            total=round(sum(c.total for c in lines), 2), mail=pay.mail_status(),
-                           today=date.today())
+                           today=local_today())
 
 
 @bp.route("/payments/<int:payment_id>")

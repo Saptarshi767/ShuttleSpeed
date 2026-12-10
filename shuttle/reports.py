@@ -13,7 +13,7 @@ from sqlalchemy import func
 
 from . import billing
 from .extensions import db
-from .models import Trip, Vehicle, billable_statuses, get_rules, get_settings
+from .models import Trip, Vehicle, billable_statuses, get_rules, get_settings, local_now, local_today
 
 
 @dataclass
@@ -110,7 +110,7 @@ def resolve_range(args) -> tuple[date, date]:
         return (start, end) if start <= end else (end, start)
     low, high = data_bounds()
     if end is None:
-        end = high or date.today()
+        end = high or local_today()
     if start is None:
         start = max(low or end, end - timedelta(days=6))
     if start > end:
@@ -360,7 +360,7 @@ def export_workbook(period: Period) -> io.BytesIO:
         ("Evening fixed trip must start after", r.evening_cutoff.strftime("%H:%M")),
         ("Capacity-wise basis", billing.BASIS_LABELS.get(r.basis, r.basis)),
         ("If only one fixed trip qualifies", billing.POLICY_LABELS.get(r.single_anchor_policy, r.single_anchor_policy)),
-        ("Generated at", datetime.now().strftime("%d-%m-%Y %H:%M")),
+        ("Generated at (IST)", local_now().strftime("%d-%m-%Y %H:%M")),
     ]:
         rules.append(list(item))
     rules.column_dimensions["A"].width = 48

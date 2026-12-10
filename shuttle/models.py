@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import date, datetime, time, timedelta, timezone
 
 from flask_login import UserMixin
 from werkzeug.security import check_password_hash, generate_password_hash
@@ -9,8 +9,30 @@ from . import billing
 from .extensions import db, login_manager
 
 
+IST = timezone(timedelta(hours=5, minutes=30), "IST")  # India has no daylight saving
+
+
 def utcnow() -> datetime:
+    """Timestamps are stored as naive UTC; show them with to_ist()."""
     return datetime.utcnow()
+
+
+def to_ist(value: datetime | None) -> datetime | None:
+    """A stored (naive UTC) timestamp as Indian Standard Time."""
+    if value is None:
+        return None
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return value.astimezone(IST)
+
+
+def local_now() -> datetime:
+    return datetime.now(IST)
+
+
+def local_today() -> date:
+    """Today's date in India; the server clock runs on UTC."""
+    return local_now().date()
 
 
 class User(UserMixin, db.Model):
