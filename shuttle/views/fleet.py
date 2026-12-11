@@ -7,7 +7,7 @@ from sqlalchemy import or_
 from .. import billing, payments
 from ..extensions import db
 from ..importers import clean_vehicle, split_route, to_float, to_int
-from ..models import Payment, Route, Trip, Vehicle, get_settings
+from ..models import VENDOR_TYPES, Fine, Payment, Route, Trip, Vehicle, get_settings, tds_rate
 from ..reports import build_period, resolve_range
 from ..security import admin_required, normalize_email, normalize_phone
 
@@ -34,6 +34,7 @@ def vehicles():
     period = build_period(start, end)
     stats = {s.number: s for s in period.vehicles}
     balances, balance_total = payments.balances(period)
+    fines_waiting = payments.outstanding_fine_totals()
     counts = {
         "all": Vehicle.query.count(),
         billing.FIXED: Vehicle.query.filter_by(payment_status=billing.FIXED).count(),
@@ -41,7 +42,7 @@ def vehicles():
     }
     return render_template("vehicles/list.html", vehicles=items, stats=stats, period=period,
                            q=q, status=status, counts=counts, settings=get_settings(),
-                           balances=balances, balance_total=balance_total)
+                           balances=balances, balance_total=balance_total, fines_waiting=fines_waiting)
 
 
 def _vehicle_from_form(vehicle: Vehicle, form) -> list[str]:
@@ -76,8 +77,14 @@ def _vehicle_from_form(vehicle: Vehicle, form) -> list[str]:
         errors.append("Enter a valid vendor phone number (10 digits).")
     if number and vehicle.id and number != vehicle.number and Payment.query.filter_by(vehicle_number=vehicle.number).first():
         errors.append(f"{vehicle.number} already has payments, so its number cannot be changed.")
+    if number and vehicle.id and number != vehicle.number and Fine.query.filter_by(vehicle_number=vehicle.number).first():
+        errors.append(f"{vehicle.number} has fines, so its number cannot be changed.")
+    vendor_type = form.get("vendor_type") or "INDIVIDUAL"
+    if vendor_type not in VENDOR_TYPES:
+        errors.append("Choose the vendor type.")
     if errors:
         return errors
+    vehicle.vendor_type = vendor_type
     vehicle.vendor_email = email
     vehicle.vendor_phone = phone
     vehicle.number = number
@@ -145,7 +152,8 @@ def _vehicle_form(vehicle: Vehicle, is_new: bool):
     trip_count = 0 if is_new else Trip.query.filter_by(vehicle_number=vehicle.number).count()
     return render_template("vehicles/form.html", vehicle=vehicle, is_new=is_new, form=form,
                            routes=Route.query.order_by(Route.name).all(), settings=settings,
-                           trip_count=trip_count)
+                           trip_count=trip_count, vendor_types=VENDOR_TYPES,
+                           tds_slab={k: f"{tds_rate(k, settings):g}" for k in VENDOR_TYPES})
 
 
 @bp.route("/vehicles/<int:vehicle_id>/delete", methods=["POST"])

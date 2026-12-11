@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon, money, empty_state %}
+{% set f = form or {} %}
+{% block title %}Fines imposed{% endblock %}
+{% block heading %}Fines imposed{% endblock %}
+{% block lede %}A fine is deducted from the vehicle's next payment and listed on its invoice and billing email.{% endblock %}
+{% block actions %}{% if current_user.is_admin %}<a class="btn btn-secondary" href="{{ url_for('fines.reasons') }}">Fine reasons</a>{% endif %}{% endblock %}
+{% block content %}
+<div class="split split-wide-left fines-layout">
+  <section class="panel" aria-label="Fines">
+    <form class="filters" method="get">
+      <div class="field grow"><label for="q">Vehicle</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="q" name="q" value="{{ q }}" placeholder="WB19…" autocomplete="off"></div></div>
+      <div class="field"><label for="show">Show</label>
+        <select class="input input-sm" id="show" name="show">
+          <option value="outstanding" {{ 'selected' if show == 'outstanding' }}>Waiting to be deducted</option>
+          <option value="deducted" {{ 'selected' if show == 'deducted' }}>Deducted</option>
+          <option value="cancelled" {{ 'selected' if show == 'cancelled' }}>Cancelled</option>
+          <option value="all" {{ 'selected' if show == 'all' }}>Everything</option>
+        </select></div>
+      <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+    </form>
+    <div class="inline-stats"><span><b>{{ outstanding_count }}</b> fine{{ 's' if outstanding_count != 1 }} waiting to be deducted</span><span>Total <b class="neg">{{ money(outstanding_total, 2) }}</b></span></div>
+    {% if fines %}
+    <div class="table-scroll">
+      <table class="table">
+        <thead><tr><th scope="col">Date</th><th scope="col">Vehicle</th><th scope="col">Reason</th><th scope="col" class="num">Amount</th><th scope="col">Status</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+        {% for x in fines %}
+          <tr class="{{ 'is-excluded' if x.status == 'cancelled' }}">
+            <td class="nowrap">{{ x.fine_date.strftime('%d %b %Y') }}<span class="sub">by {{ x.created_by.name if x.created_by else '—' }}</span></td>
+            <td><a class="plate" href="{{ url_for('main.vehicle_statement', number=x.vehicle_number) }}">{{ x.vehicle_number }}</a></td>
+            <td class="fine-reason">{{ x.reason }}{% if x.note %}<span class="sub">{{ x.note }}</span>{% endif %}{% if x.cancel_reason %}<span class="sub">Cancelled: {{ x.cancel_reason }}</span>{% endif %}</td>
+            <td class="num strong neg amount">{{ money(x.amount, 2) }}</td>
+            <td>
+              {% if x.status == 'deducted' %}<a class="tag tag-fixed tag-link" href="{{ url_for('payments.detail', payment_id=x.payment_id) }}">Deducted · {{ x.payment.invoice_no }}</a>
+              {% elif x.status == 'cancelled' %}<span class="tag tag-plain">Cancelled</span>
+              {% else %}<span class="tag tag-danger">Waiting</span>{% endif %}
+              {% if x.email_status == 'sent' %}<span class="sub">Vendor told by email</span>{% elif x.email_status == 'failed' %}<span class="sub neg">Notice email failed</span>{% endif %}
+            </td>
+            <td><div class="actions">
+              {% if x.status == 'outstanding' %}
+              <form method="post" action="{{ url_for('fines.notify', fine_id=x.id) }}" data-busy="Sending…">
+                <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                <button class="btn btn-quiet btn-sm" type="submit">{{ 'Email again' if x.email_status == 'sent' else 'Email vendor' }}</button>
+              </form>
+              {% if current_user.is_admin %}
+              <details class="pop">
+                <summary class="btn btn-secondary btn-sm">Cancel</summary>
+                <form class="pop-body" method="post" action="{{ url_for('fines.cancel', fine_id=x.id) }}">
+                  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                  <p>Cancel the {{ money(x.amount, 2) }} fine on {{ x.vehicle_number }}? It will not be deducted.</p>
+                  <label class="sr-only" for="cr-{{ x.id }}">Reason</label>
+                  <input class="input input-sm" id="cr-{{ x.id }}" name="reason" maxlength="200" required placeholder="Reason, e.g. imposed by mistake">
+                  <button class="btn btn-danger btn-sm" type="submit">Cancel fine</button>
+                </form>
+              </details>
+              {% endif %}
+              {% endif %}
+            </div></td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+      {{ empty_state("No fines here", "Fines you impose show up here until they are deducted from a payment.") }}
+    {% endif %}
+  </section>
+
+  <form method="post" class="panel" novalidate aria-labelledby="new-fine-h" data-busy="Saving…">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <div class="panel-head"><h2 id="new-fine-h">Impose a fine</h2></div>
+    <div class="panel-body">
+      <div class="fields">
+        <div class="field wide"><label for="vehicle">Vehicle</label>
+          <input class="input plate" id="vehicle" name="vehicle" list="vehicle-list" value="{{ f.get('vehicle', prefill) }}" placeholder="WB19J1839" autocapitalize="characters" autocomplete="off" required>
+          <datalist id="vehicle-list">{% for v in vehicles %}<option value="{{ v }}">{% endfor %}</datalist></div>
+        <div class="field"><label for="fine_date">Date</label><input class="input" id="fine_date" name="fine_date" type="date" value="{{ f.get('fine_date', today.isoformat()) }}" max="{{ today.isoformat() }}" required></div>
+        <div class="field"><label for="amount">Amount</label><div class="money-input"><span>₹</span><input class="input" id="amount" name="amount" inputmode="decimal" value="{{ f.get('amount', '') }}" placeholder="Usual amount" aria-describedby="amt-hint" data-fine-amount></div></div>
+        <div class="field wide"><label for="reason_id">Reason</label>
+          <select class="input" id="reason_id" name="reason_id" required data-fine-reason>
+            <option value="">Choose a reason</option>
+            {% for r in reasons %}<option value="{{ r.id }}" data-amount="{{ '%g'|format(r.default_amount) if r.default_amount else '' }}" {{ 'selected' if f.get('reason_id') == r.id|string }}>{{ r.name }}{% if r.default_amount %} (usually ₹{{ r.default_amount|inr }}){% endif %}</option>{% endfor %}
+          </select>
+          <div class="hint" id="amt-hint">Leave the amount blank to use the reason's usual amount.{% if current_user.is_admin %} <a href="{{ url_for('fines.reasons') }}">Edit reasons</a>{% endif %}</div></div>
+        <div class="field wide"><label for="note">Details</label><textarea class="input" id="note" name="note" maxlength="500" placeholder="Optional, e.g. reported 40 minutes late for the 07:40 trip">{{ f.get('note', '') }}</textarea></div>
+        <div class="field wide"><label class="check"><input type="checkbox" name="notify" value="1" {{ 'checked' if not form or f.get('notify') }}> Email the vendor a fine notice</label></div>
+      </div>
+    </div>
+    <div class="panel-foot"><span class="start muted">Deducted from the next payment.</span><button class="btn btn-primary" type="submit">Impose fine</button></div>
+  </form>
+</div>
+{% endblock %}

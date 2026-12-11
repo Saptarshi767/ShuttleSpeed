@@ -1,0 +1,103 @@
+"""Vendor emails: the billing email (sent with each invoice) and the fine notice.
+
+Both are HTML with a plain-text copy, built from templates/emails/*. The billing contact
+on the Payment rules page ("billing_email") is shown in each email, set as Reply-To, and
+copied on it, so vendor replies reach the accounts team.
+"""
+from __future__ import annotations
+
+from email.message import EmailMessage
+from email.utils import formataddr, getaddresses, make_msgid
+from pathlib import Path
+
+from flask import current_app, has_request_context, render_template, url_for
+
+from . import mailer
+from .extensions import db
+from .models import Fine, Payment, Vehicle, get_settings
+
+
+def _context() -> dict:
+    s = get_settings()
+    logo = None
+    if has_request_context():
+        try:
+            logo = url_for("static", filename="img/logo-wordmark.png", _external=True)
+        except Exception:  # pragma: no cover - url building outside a normal request
+            logo = None
+    return {"company": s.get("company_name") or "ShuttleSpeed", "billing_email": (s.get("billing_email") or "").strip(),
+            "logo_url": logo}
+
+
+def _headers(msg: EmailMessage, sender: str, to_name: str | None, to_email: str, cc: str | None,
+             billing_email: str) -> None:
+    msg["From"] = sender
+    msg["To"] = formataddr((to_name or "", to_email))
+    copies = [a for _, a in getaddresses([cc or ""]) if a]
+    if billing_email and billing_email.lower() not in {a.lower() for a in copies} and billing_email.lower() != to_email.lower():
+        copies.append(billing_email)
+    if copies:
+        msg["Cc"] = ", ".join(copies)
+    if billing_email:
+        msg["Reply-To"] = billing_email
+    msg["Message-ID"] = make_msgid(domain="shuttle.local")
+
+
+def billing_subject(payment: Payment) -> str:
+    from . import format_inr
+    period = f"{payment.period_start:%d %b} - {payment.period_end:%d %b %Y}"
+    fines = " (fines deducted)" if payment.fine_amount else ""
+    return f"Payment \u20b9{format_inr(payment.amount, 2)} for {payment.vehicle_number}, {period}{fines} - {payment.invoice_no}"
+
+
+def billing_message(payment: Payment, sender: str, cc: str | None) -> EmailMessage:
+    ctx = {**_context(), "p": payment}
+    msg = EmailMessage()
+    msg["Subject"] = billing_subject(payment)
+    _headers(msg, sender, payment.vendor_name, payment.vendor_email, cc, ctx["billing_email"])
+    msg.set_content(render_template("emails/billing.txt", **ctx))
+    msg.add_alternative(render_template("emails/billing.html", **ctx), subtype="html")
+    return msg
+
+
+def fine_subject(fine: Fine) -> str:
+    from . import format_inr
+    return f"Fine \u20b9{format_inr(fine.amount, 2)} imposed on {fine.vehicle_number} - {fine.reason}"
+
+
+def fine_message(fine: Fine, vehicle: Vehicle | None, sender: str, cc: str | None) -> EmailMessage:
+    from .payments import outstanding_fines
+    pending = outstanding_fines(fine.vehicle_number)
+    ctx = {**_context(), "f": fine, "vehicle": vehicle, "pending": pending,
+           "pending_total": round(sum(x.amount for x in pending), 2)}
+    msg = EmailMessage()
+    msg["Subject"] = fine_subject(fine)
+    _headers(msg, sender, vehicle.fleet_partner if vehicle else None, vehicle.vendor_email, cc, ctx["billing_email"])
+    msg.set_content(render_template("emails/fine.txt", **ctx))
+    msg.add_alternative(render_template("emails/fine.html", **ctx), subtype="html")
+    return msg
+
+
+def send_fine_notice(fine: Fine) -> str:
+    """Email the vendor about a fine. Sets and returns fine.email_status."""
+    vehicle = Vehicle.query.filter_by(number=fine.vehicle_number).first()
+    if vehicle is None or not vehicle.vendor_email:
+        fine.email_status, fine.email_error = "no_email", None
+        db.session.commit()
+        return fine.email_status
+    cfg = mailer.config()
+    if cfg is None:
+        outbox = Path(current_app.instance_path) / "outbox"
+        outbox.mkdir(exist_ok=True)
+        (outbox / f"fine-{fine.id}.eml").write_bytes(bytes(fine_message(fine, vehicle, "accounts@localhost", None)))
+        fine.email_status = "saved"
+        fine.email_error = f"Mail is not set up. Saved to instance/outbox/fine-{fine.id}.eml"
+    else:
+        try:
+            mailer.send(fine_message(fine, vehicle, cfg["from"], cfg.get("cc") or None), cfg)
+        except mailer.MailError as exc:
+            fine.email_status, fine.email_error = "failed", str(exc)[:400]
+        else:
+            fine.email_status, fine.email_error = "sent", None
+    db.session.commit()
+    return fine.email_status

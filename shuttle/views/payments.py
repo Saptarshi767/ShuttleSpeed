@@ -45,8 +45,22 @@ def history():
     elif show == "void":
         query = query.filter(Payment.voided_at.isnot(None))
     items = query.order_by(Payment.paid_on.desc(), Payment.id.desc()).limit(500).all()
-    total = round(sum(p.amount for p in items if not p.is_void), 2)
-    return render_template("payments/list.html", payments=items, q=q, show=show, total=total)
+    live = [p for p in items if not p.is_void]
+    totals = {"net": round(sum(p.amount for p in live), 2), "gross": round(sum(p.gross for p in live), 2),
+              "fines": round(sum(p.fine_amount or 0 for p in live), 2), "tds": round(sum(p.tds_amount or 0 for p in live), 2)}
+    return render_template("payments/list.html", payments=items, q=q, show=show, total=totals["net"], totals=totals)
+
+
+@bp.route("/payments/<int:payment_id>/email-preview")
+@login_required
+def email_preview(payment_id: int):
+    """The billing email exactly as the vendor gets it (without the PDF attachment)."""
+    from .. import emails
+    payment = db.session.get(Payment, payment_id) or abort(404)
+    msg = emails.billing_message(payment, "preview@localhost", None)
+    html = msg.get_body(preferencelist=("html",)).get_content()
+    return html, 200, {"Content-Type": "text/html; charset=utf-8",
+                       "Content-Security-Policy": "default-src 'none'; img-src * data:; style-src 'unsafe-inline'"}
 
 
 @bp.route("/payments/new", methods=["GET", "POST"])
@@ -63,14 +77,22 @@ def new():
         errors = []
         if paid_on > local_today():
             errors.append("The payment date cannot be in the future.")
+        fine_ids = [int(i) for i in request.form.getlist("fine_ids") if i.isdigit()]
         if not errors:
             try:
-                payment = pay.record_payment(number, start, end, paid_on, reference, note, current_user.id)
+                payment = pay.record_payment(number, start, end, paid_on, reference, note, current_user.id,
+                                             fine_ids=fine_ids)
             except pay.PaymentError as exc:
                 db.session.rollback()
                 flash(str(exc), "error")
                 return redirect(url_for("main.vehicle_statement", number=number, **{"from": start.isoformat(), "to": end.isoformat()}))
-            flash(f"{payment.invoice_no}: \u20b9{payment.amount:,.2f} paid to {payment.vendor_name or number}.", "success")
+            less = []
+            if payment.fine_amount:
+                less.append(f"fines \u20b9{payment.fine_amount:,.2f}")
+            if payment.tds_amount:
+                less.append(f"TDS \u20b9{payment.tds_amount:,.2f}")
+            flash(f"{payment.invoice_no}: \u20b9{payment.amount:,.2f} paid to {payment.vendor_name or number}"
+                  + (f" (billing \u20b9{payment.gross:,.2f} less {' and '.join(less)})." if less else "."), "success")
             if request.form.get("send_email"):
                 pay.send_invoice(payment)
                 _flash_email(payment)
@@ -83,8 +105,10 @@ def new():
     period, summary, vehicle, lines = pay.unpaid_lines(number, start, end)
     if summary is None and vehicle is None:
         abort(404)
+    fines = pay.outstanding_fines(number)
+    settlement = pay.settle(sum(c.total for c in lines), fines, vehicle.vendor_type if vehicle else None)
     return render_template("payments/new.html", number=number, period=period, vehicle=vehicle, lines=lines,
-                           total=round(sum(c.total for c in lines), 2), mail=pay.mail_status(),
+                           total=settlement.gross, s=settlement, mail=pay.mail_status(),
                            today=local_today())
 
 
@@ -133,6 +157,9 @@ def void(payment_id: int):
     elif not reason:
         flash("Give a reason for voiding the payment.", "error")
     else:
+        had_fines = len(payment.fines)
         pay.void_payment(payment, current_user.id, reason)
-        flash(f"{payment.invoice_no} voided. Its days are pending again and their trips can be changed.", "info")
+        flash(f"{payment.invoice_no} voided. Its days are pending again and their trips can be changed."
+              + (f" Its {had_fines} fine{'s' if had_fines != 1 else ''} will be deducted from the next payment instead." if had_fines else ""),
+              "info")
     return redirect(url_for("payments.detail", payment_id=payment.id))

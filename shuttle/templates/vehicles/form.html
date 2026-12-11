@@ -28,6 +28,12 @@
         <div class="field wide"><label for="fleet_partner">Vendor name</label><input class="input" id="fleet_partner" name="fleet_partner" value="{{ val('fleet_partner', vehicle.fleet_partner) }}" autocomplete="off" placeholder="e.g. Royal Travels"></div>
         <div class="field"><label for="vendor_email">Vendor email</label><input class="input" id="vendor_email" name="vendor_email" type="email" value="{{ val('vendor_email', vehicle.vendor_email) }}" autocomplete="off" aria-describedby="ve-hint"><div class="hint" id="ve-hint">The invoice is emailed here when this vehicle is paid.</div></div>
         <div class="field"><label for="vendor_phone">Vendor phone number</label><input class="input" id="vendor_phone" name="vendor_phone" type="tel" value="{{ val('vendor_phone', vehicle.vendor_phone) }}" autocomplete="off" placeholder="10-digit mobile number"></div>
+        {% set vt = f.get('vendor_type') if form else (vehicle.vendor_type or 'INDIVIDUAL') %}
+        <div class="field"><label for="vendor_type">Vendor type</label>
+          <select class="input" id="vendor_type" name="vendor_type" aria-describedby="vt-hint">
+            {% for k, label in vendor_types.items() %}<option value="{{ k }}" {{ 'selected' if vt == k }}>{{ label }} (TDS {{ tds_slab[k] }}%)</option>{% endfor %}
+          </select>
+          <div class="hint" id="vt-hint">Sets the TDS deducted from each payment, as a share of the gross billing.</div></div>
       </fieldset>
 
       <fieldset class="fields fieldset-gap">

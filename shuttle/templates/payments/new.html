@@ -31,20 +31,37 @@
           </tr>
         {% endfor %}
         </tbody>
-        <tfoot><tr><td colspan="6">Total to pay</td><td class="num">{{ money(total, 2) }}</td></tr></tfoot>
+        <tfoot><tr><td colspan="6">Gross billing</td><td class="num">{{ money(total, 2) }}</td></tr></tfoot>
       </table>
     </div>
   </section>
 
-  <form method="post" class="panel" data-busy="Recording payment…" novalidate>
+  <form method="post" class="panel" data-busy="Recording payment…" novalidate data-pay-net data-gross="{{ s.gross }}" data-tds="{{ s.tds }}">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <input type="hidden" name="vehicle" value="{{ number }}">
     <input type="hidden" name="from" value="{{ period.start.isoformat() }}">
     <input type="hidden" name="to" value="{{ period.end.isoformat() }}">
     <div class="panel-body">
-      <div class="pay-amount"><span class="label">Amount</span><span class="figure">{{ money(total, 2) }}</span></div>
+      <div class="pay-amount"><span class="label">Net payable</span><span class="figure" data-out="net">{{ money(s.net, 2) }}</span></div>
+      <dl class="ledger pay-breakdown">
+        <div><dt>Gross billing</dt><span class="leader"></span><dd>{{ money(s.gross, 2) }}</dd></div>
+        <div class="minus"><dt>Less fines<small>{{ s.fines|length }} waiting for this vehicle</small></dt><span class="leader"></span><dd data-out="fines">- {{ money(s.fine_total, 2) }}</dd></div>
+        <div class="minus"><dt>Less TDS @ {{ '%g'|format(s.tds_rate) }}%<small>{{ vehicle.vendor_type_label if vehicle else 'Individual' }} vendor, on gross billing</small></dt><span class="leader"></span><dd>- {{ money(s.tds, 2) }}</dd></div>
+        <div class="total"><dt>Net paid</dt><span class="leader"></span><dd data-out="net">{{ money(s.net, 2) }}</dd></div>
+      </dl>
+      {% if s.fines %}
+      <fieldset class="fine-pick">
+        <legend class="section-title">Fines to deduct</legend>
+        {% for x in s.fines %}
+        <label class="check"><input type="checkbox" name="fine_ids" value="{{ x.id }}" data-amount="{{ x.amount }}" checked>
+          <span>{{ x.fine_date.strftime('%d %b') }} · {{ x.reason }} <b>{{ money(x.amount, 2) }}</b>{% if x.note %}<span class="sub">{{ x.note }}</span>{% endif %}</span></label>
+        {% endfor %}
+        <p class="hint">Untick a fine to leave it for a later payment.</p>
+      </fieldset>
+      {% endif %}
       <dl class="terms pay-vendor">
         <dt>Vendor</dt><dd>{{ vehicle.fleet_partner if vehicle and vehicle.fleet_partner else '—' }}</dd>
+        <dt>Vendor type</dt><dd>{{ vehicle.vendor_type_label if vehicle else 'Individual' }}{% if vehicle %} · <a href="{{ url_for('fleet.vehicle_edit', vehicle_id=vehicle.id) }}">change</a>{% endif %}</dd>
         <dt>Email</dt><dd>{% if has_email %}{{ vehicle.vendor_email }}{% else %}<span class="neg">Not set</span>{% endif %}</dd>
         <dt>Phone</dt><dd>{{ vehicle.vendor_phone if vehicle and vehicle.vendor_phone else '—' }}</dd>
       </dl>
@@ -54,14 +71,14 @@
         <div class="field"><label for="reference">Payment reference</label><input class="input" id="reference" name="reference" maxlength="80" placeholder="UTR or cheque number" autocomplete="off"></div>
         <div class="field wide"><label for="note">Note on the invoice</label><textarea class="input" id="note" name="note" maxlength="1000" placeholder="Optional"></textarea></div>
         <div class="field wide">
-          <label class="check"><input type="checkbox" name="send_email" value="1" {{ 'checked' if has_email else 'disabled' }}> Email the invoice PDF to the vendor</label>
+          <label class="check"><input type="checkbox" name="send_email" value="1" {{ 'checked' if has_email else 'disabled' }}> Email the billing email and invoice PDF to the vendor</label>
           {% if has_email and not mail.ready %}<div class="hint">Email is not set up yet, so the message is saved in the outbox folder instead of being sent.{% if current_user.is_admin %} <a href="{{ url_for('admin.settings') }}#mail">Set up email</a>{% endif %}</div>{% endif %}
         </div>
       </div>
     </div>
     <div class="panel-foot">
       <span class="start muted">These days are locked once paid.</span>
-      <button class="btn btn-primary" type="submit">Mark {{ money(total, 2) }} as paid</button>
+      <button class="btn btn-primary" type="submit">Mark {{ money(s.net, 2) }} as paid</button>
     </div>
   </form>
 </div>

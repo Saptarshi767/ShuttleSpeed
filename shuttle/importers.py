@@ -430,6 +430,7 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
         "email": table.col("vendor email", "email", "email id", "vendor email id"),
         "phone": table.col("vendor phone", "vendor phone no", "phone", "phone no", "mobile", "mobile no", "contact no"),
         "remark": table.col("remark", "remarks"),
+        "vtype": table.col("vendor type", "vendor category", "constitution", "firm type"),
     }
     from .security import normalize_email, normalize_phone
     g = Table.get
@@ -443,7 +444,13 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
         result.rows_read += 1
         item = rows.setdefault(number, {"capacity": None, "routes": Counter(), "status": None,
                                         "fixed": None, "rate": None, "partner": None, "remark": None,
-                                        "email": None, "phone": None})
+                                        "email": None, "phone": None, "vtype": None})
+        raw_vtype = to_text(g(row, c["vtype"]))
+        if raw_vtype and not item["vtype"]:
+            item["vtype"] = parse_vendor_type(raw_vtype)
+            if not item["vtype"]:
+                result.note(f"{number}: vendor type \u201c{raw_vtype}\u201d is not Individual, Partnership or "
+                            "Proprietorship and was skipped")
         raw_email, raw_phone = to_text(g(row, c["email"])), to_text(g(row, c["phone"]))
         if raw_email and not item["email"]:
             item["email"] = normalize_email(raw_email)
@@ -500,9 +507,27 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
             vehicle.vendor_phone = item["phone"]
         if item["remark"]:
             vehicle.remark = item["remark"]
+        if item["vtype"]:
+            vehicle.vendor_type = item["vtype"]
+        elif not vehicle.vendor_type:
+            vehicle.vendor_type = "INDIVIDUAL"
     _ensure_routes(routes, result)
     db.session.commit()
     return result
+
+
+def parse_vendor_type(raw: str | None) -> str | None:
+    """'Individual' / 'Partnership' / 'Proprietorship' (also 'firm', 'proprietor', 'sole prop.')."""
+    text = re.sub(r"[^a-z]", "", (raw or "").lower())
+    if not text:
+        return None
+    if text.startswith("indiv"):
+        return "INDIVIDUAL"
+    if text.startswith("partner") or text in ("firm", "partnershipfirm", "llp"):
+        return "PARTNERSHIP"
+    if text.startswith("propriet") or text.startswith("soleprop") or text.startswith("prop"):
+        return "PROPRIETORSHIP"
+    return None
 
 
 IMPORTERS = {"trips": import_trips, "revenue": import_revenue, "vehicles": import_vehicles}
@@ -515,9 +540,9 @@ TEMPLATES = {
     "revenue": (["Trip ID", "Booking Status", "Seats", "Realised Revenue incl GST"],
                 ["T0001", "COMPLETED", 1, 87]),
     "vehicles": (["Vehicle Number", "Seat Capacity", "Route Name", "Payment Status", "Fixed Amount",
-                  "Per Passenger Rate", "Vendor Name", "Vendor Email", "Vendor Phone", "Remark"],
+                  "Per Passenger Rate", "Vendor Name", "Vendor Email", "Vendor Phone", "Vendor Type", "Remark"],
                  ["WB19J1839", 25, "Kadampukur-Joka", "Fixed", 3500, "", "Royal Travels",
-                  "accounts@royaltravels.example", "9800000000", ""]),
+                  "accounts@royaltravels.example", "9800000000", "Proprietorship", ""]),
 }
 
 

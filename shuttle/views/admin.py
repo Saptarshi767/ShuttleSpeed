@@ -9,7 +9,7 @@ from .. import billing, payments
 from ..extensions import db
 from ..importers import to_float, to_int, to_time
 from ..models import User, get_rules, get_settings, set_settings
-from ..security import admin_required
+from ..security import admin_required, normalize_email
 from .auth import validate_user_form
 
 bp = Blueprint("admin", __name__)
@@ -59,6 +59,19 @@ def _validate_settings(form) -> tuple[dict, list[str]]:
         values["billable_statuses"] = statuses
     name = (form.get("company_name") or "").strip()
     values["company_name"] = name[:60] or "ShuttleSpeed"
+    for key, label in (("tds_individual", "TDS for individuals"), ("tds_partnership", "TDS for partnerships"),
+                       ("tds_proprietorship", "TDS for proprietorships")):
+        value = to_float(form.get(key))
+        if value is None or not 0 <= value <= 30:
+            errors.append(f"{label} must be a percentage between 0 and 30.")
+        else:
+            values[key] = f"{value:g}"
+    billing_raw = (form.get("billing_email") or "").strip()
+    billing_email = normalize_email(billing_raw) if billing_raw else ""
+    if billing_raw and not billing_email:
+        errors.append("Enter a valid billing email address, or leave it empty.")
+    else:
+        values["billing_email"] = billing_email
     if not errors and float(values["fixed_amount_min"]) > float(values["fixed_amount_max"]):
         errors.append("Usual fixed minimum cannot be above the maximum.")
     if not errors and values["morning_cutoff"] >= values["evening_cutoff"]:

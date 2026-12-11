@@ -20,7 +20,7 @@ from flask import current_app
 
 from . import mailer
 from .extensions import db
-from .models import Payment, PaymentDay, Vehicle, get_settings, utcnow
+from .models import VENDOR_TYPES, Fine, Payment, PaymentDay, Vehicle, get_settings, tds_rate, utcnow
 
 
 # --------------------------------------------------------------------------- balances
@@ -97,11 +97,56 @@ def unpaid_lines(number: str, start: date, end: date):
     return period, summary, vehicle, lines
 
 
+def outstanding_fines(number: str | None = None) -> list[Fine]:
+    """Fines not yet deducted from a payment and not cancelled, oldest first."""
+    q = Fine.query.filter(Fine.payment_id.is_(None), Fine.cancelled_at.is_(None))
+    if number is not None:
+        q = q.filter(Fine.vehicle_number == number)
+    return q.order_by(Fine.fine_date, Fine.id).all()
+
+
+def outstanding_fine_totals(numbers: list[str] | None = None) -> dict[str, float]:
+    totals: dict[str, float] = {}
+    for f in outstanding_fines():
+        if numbers is None or f.vehicle_number in numbers:
+            totals[f.vehicle_number] = round(totals.get(f.vehicle_number, 0) + f.amount, 2)
+    return totals
+
+
+@dataclass
+class Settlement:
+    """Gross billing, less fines and TDS, for one payment."""
+    gross: float
+    fines: list
+    fine_total: float
+    vendor_type: str
+    tds_rate: float
+    tds: float
+
+    @property
+    def net(self) -> float:
+        return round(self.gross - self.fine_total - self.tds, 2)
+
+
+def settle(gross: float, fines: list[Fine], vendor_type: str | None) -> Settlement:
+    """TDS is worked out on the gross billing (before fines) and rounded to the rupee."""
+    vtype = vendor_type if vendor_type in VENDOR_TYPES else "INDIVIDUAL"
+    rate = tds_rate(vtype)
+    gross = round(gross, 2)
+    return Settlement(gross=gross, fines=fines, fine_total=round(sum(f.amount for f in fines), 2),
+                      vendor_type=vtype, tds_rate=rate, tds=float(round(gross * rate / 100)))
+
+
 def record_payment(number: str, start: date, end: date, paid_on: date, reference: str | None,
-                   note: str | None, user_id: int | None) -> Payment:
+                   note: str | None, user_id: int | None, fine_ids: list[int] | None = None) -> Payment:
+    """Pay the pending days of `number`. `fine_ids` are the outstanding fines to deduct
+    (None deducts all of them)."""
     _, _, vehicle, lines = unpaid_lines(number, start, end)
     if not lines:
         raise PaymentError(f"Nothing left to pay for {number} between {start:%d %b} and {end:%d %b %Y}.")
+    fines = outstanding_fines(number)
+    if fine_ids is not None:
+        fines = [f for f in fines if f.id in set(fine_ids)]
     payment = Payment(
         vehicle_number=number,
         vendor_name=vehicle.fleet_partner if vehicle else None,
@@ -122,18 +167,29 @@ def record_payment(number: str, start: date, end: date, paid_on: date, reference
     payment.passengers = sum(d.passengers for d in payment.days)
     payment.fixed_amount = round(sum(d.fixed_amount for d in payment.days), 2)
     payment.capacity_amount = round(sum(d.capacity_amount for d in payment.days), 2)
-    payment.amount = round(sum(d.amount for d in payment.days), 2)
+    s = settle(sum(d.amount for d in payment.days), fines, vehicle.vendor_type if vehicle else None)
+    if s.net < 0:
+        raise PaymentError(f"Fines (\u20b9{s.fine_total:,.2f}) and TDS (\u20b9{s.tds:,.2f}) are more than the "
+                           f"billing (\u20b9{s.gross:,.2f}). Untick some fines to deduct them from a later payment.")
+    payment.gross_amount, payment.fine_amount = s.gross, s.fine_total
+    payment.vendor_type, payment.tds_rate, payment.tds_amount = s.vendor_type, s.tds_rate, s.tds
+    payment.amount = s.net
     db.session.add(payment)
     db.session.flush()
+    for f in fines:
+        f.payment_id = payment.id
     payment.invoice_no = f"INV-{paid_on:%Y%m}-{payment.id:04d}"
     db.session.commit()
     return payment
 
 
 def void_payment(payment: Payment, user_id: int, reason: str) -> None:
+    """Void a payment: its days become pending again and its fines outstanding again."""
     payment.voided_at = utcnow()
     payment.voided_by_id = user_id
     payment.void_reason = reason[:200] or None
+    for f in list(payment.fines):
+        f.payment_id = None
     db.session.commit()
 
 
@@ -204,9 +260,9 @@ def invoice_pdf(payment: Payment) -> bytes:
         return pdf.get_y()
 
     top = pdf.get_y()
-    y1 = block(16, "Paid to", [("Vendor", payment.vendor_name), ("Email", payment.vendor_email),
-                               ("Phone", payment.vendor_phone), ("Vehicle", payment.vehicle_number),
-                               ("Route", payment.route_name)])
+    y1 = block(16, "Paid to", [("Vendor", payment.vendor_name), ("Vendor type", payment.vendor_type_label or None),
+                               ("Email", payment.vendor_email), ("Phone", payment.vendor_phone),
+                               ("Vehicle", payment.vehicle_number), ("Route", payment.route_name)])
     y2 = block(110, "Payment", [("Invoice no.", payment.invoice_no),
                                 ("Period", f"{payment.period_start:%d %b %Y} to {payment.period_end:%d %b %Y}"),
                                 ("Paid on", f"{payment.paid_on:%d %b %Y}"),
@@ -240,21 +296,54 @@ def invoice_pdf(payment: Payment) -> bytes:
         pdf.set_y(y + row_h)
         pdf.set_draw_color(224, 228, 237); pdf.line(16, pdf.get_y(), 194, pdf.get_y())
 
-    # totals
+    # fines deducted on this invoice
+    if payment.fines:
+        pdf.ln(5)
+        if pdf.get_y() + 14 + 7 * len(payment.fines) > pdf.page_break_trigger:
+            pdf.add_page()
+        pdf.set_font(face, "B", 10); pdf.set_text_color(*red)
+        pdf.cell(0, 6, "Fines deducted", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_fill_color(253, 236, 235); pdf.set_font(face, "B", 9); pdf.set_text_color(*navy)
+        for w, h, align in zip([30, 52, 70, 0], ["Date", "Reason", "Details", "Amount"], ["L", "L", "L", "R"]):
+            pdf.cell(w or 0, 7, h, fill=True, align=align, new_x="RIGHT" if w else "LMARGIN", new_y="TOP" if w else "NEXT")
+        for f in payment.fines:
+            pdf.set_font(face, "", 9.5); pdf.set_text_color(*ink)
+            pdf.cell(30, 7, f"{f.fine_date:%d %b %Y}")
+            pdf.cell(52, 7, (f.reason or "")[:34])
+            pdf.set_font(face, "", 8.5); pdf.set_text_color(*muted)
+            pdf.cell(70, 7, (f.note or "")[:52])
+            pdf.set_font(face, "B", 9.5); pdf.set_text_color(*red)
+            pdf.cell(0, 7, "- " + _inr(f.amount, rupee), align="R", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_draw_color(224, 228, 237); pdf.line(16, pdf.get_y(), 194, pdf.get_y())
+
+    # totals: gross billing, less fines and TDS, net paid
     pdf.ln(3)
-    for label, value, bold in (("Fixed amounts", payment.fixed_amount, False),
-                               ("Capacity-wise", payment.capacity_amount, False),
-                               ("Total paid", payment.amount, True)):
-        pdf.set_x(110)
-        if bold:
-            pdf.set_draw_color(*navy); pdf.line(110, pdf.get_y(), 194, pdf.get_y()); pdf.ln(1.5); pdf.set_x(110)
-        pdf.set_font(face, "B" if bold else "", 11 if bold else 9.5)
-        pdf.set_text_color(*(navy if bold else muted))
-        pdf.cell(44, 7, label)
-        pdf.set_text_color(*(navy if bold else ink))
-        pdf.cell(0, 7, _inr(value, rupee), align="R", new_x="LMARGIN", new_y="NEXT")
-    pdf.set_x(110); pdf.set_font(face, "", 9); pdf.set_text_color(*muted)
+    if pdf.get_y() + 50 > pdf.page_break_trigger:
+        pdf.add_page()
+    tds_label = f"Less TDS @ {payment.tds_rate:g}%" + (f" ({payment.vendor_type_label})" if payment.vendor_type else "")
+    rows = [("Fixed amounts", payment.fixed_amount, "plain"),
+            ("Capacity-wise", payment.capacity_amount, "plain"),
+            ("Gross billing", payment.gross, "sub")]
+    if payment.fine_amount:
+        rows.append((f"Less fines ({len(payment.fines)})", -payment.fine_amount, "minus"))
+    if payment.tds_amount or payment.vendor_type:
+        rows.append((tds_label, -payment.tds_amount, "minus"))
+    rows.append(("Net paid", payment.amount, "total"))
+    for label, value, kind in rows:
+        pdf.set_x(100)
+        if kind in ("sub", "total"):
+            pdf.set_draw_color(*navy); pdf.line(100, pdf.get_y(), 194, pdf.get_y()); pdf.ln(1.5); pdf.set_x(100)
+        pdf.set_font(face, "B" if kind in ("sub", "total") else "", 11 if kind == "total" else 9.5)
+        pdf.set_text_color(*(navy if kind in ("sub", "total") else muted))
+        pdf.cell(54, 7, label)
+        pdf.set_text_color(*(red if kind == "minus" else navy if kind == "total" else ink))
+        text = ("- " + _inr(-value, rupee)) if kind == "minus" else _inr(value, rupee)
+        pdf.cell(0, 7, text, align="R", new_x="LMARGIN", new_y="NEXT")
+    pdf.set_x(100); pdf.set_font(face, "", 9); pdf.set_text_color(*muted)
     pdf.cell(0, 5, f"{payment.trips} trips, {payment.passengers} passengers", new_x="LMARGIN", new_y="NEXT")
+    if payment.tds_amount:
+        pdf.set_x(100)
+        pdf.cell(0, 5, "TDS is worked out on the gross billing, rounded to the rupee.", new_x="LMARGIN", new_y="NEXT")
 
     if payment.note:
         pdf.ln(6); pdf.set_font(face, "B", 9); pdf.set_text_color(*muted); pdf.cell(0, 5, "Note", new_x="LMARGIN", new_y="NEXT")
@@ -275,29 +364,9 @@ mail_status = mailer.status
 
 
 def _message(payment: Payment, sender: str, cc: str | None) -> EmailMessage:
-    from . import format_inr
-    company = get_settings().get("company_name") or "ShuttleSpeed"
-    amount = f"\u20b9{format_inr(payment.amount, 2)}"
-    period = f"{payment.period_start:%d %b %Y} to {payment.period_end:%d %b %Y}"
-    msg = EmailMessage()
-    msg["Subject"] = f"Payment {amount} for {payment.vehicle_number} ({period}) - {payment.invoice_no}"
-    msg["From"] = sender
-    msg["To"] = formataddr((payment.vendor_name or "", payment.vendor_email))
-    if cc:
-        msg["Cc"] = cc
-    msg["Message-ID"] = make_msgid(domain="shuttle.local")
-    lines = [
-        f"Hello {payment.vendor_name or ''},".replace(" ,", ","),
-        "",
-        f"We have paid {amount} for vehicle {payment.vehicle_number} for {period}.",
-        f"Paid on: {payment.paid_on:%d %b %Y}",
-    ]
-    if payment.reference:
-        lines.append(f"Payment reference: {payment.reference}")
-    lines += [f"Trips: {payment.trips}, passengers: {payment.passengers}", "",
-              f"The invoice {payment.invoice_no} is attached with the amount for each day.", "",
-              "Regards,", f"{company} accounts"]
-    msg.set_content("\n".join(lines))
+    """The billing email (see emails.py), with the invoice PDF attached."""
+    from . import emails
+    msg = emails.billing_message(payment, sender, cc)
     msg.add_attachment(invoice_pdf(payment), maintype="application", subtype="pdf",
                        filename=f"{payment.invoice_no}.pdf")
     return msg

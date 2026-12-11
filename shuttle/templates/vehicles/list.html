@@ -89,7 +89,8 @@
           <td class="num">{{ s.trips if s else 0 }}</td>
           <td class="num strong">{% if s %}<a href="{{ url_for('main.vehicle_statement', number=v.number, **range_args) }}">{{ money(b.payout if b else s.total) }}</a>{% else %}<span class="dash">—</span>{% endif %}</td>
           <td class="num">{% if b and b.paid %}<span class="pos">{{ money(b.paid) }}</span>{% else %}<span class="dash">—</span>{% endif %}</td>
-          <td class="num">{% if b and b.pending %}<span class="strong">{{ money(b.pending) }}</span>{% elif b and b.paid %}<span class="tag tag-fixed">Settled</span>{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="num">{% if b and b.pending %}<span class="strong">{{ money(b.pending) }}</span>{% elif b and b.paid %}<span class="tag tag-fixed">Settled</span>{% else %}<span class="dash">—</span>{% endif %}
+            {% if fines_waiting.get(v.number) %}<a class="sub neg" href="{{ url_for('fines.fines', q=v.number) }}">Fines − {{ money(fines_waiting[v.number]) }}</a>{% endif %}</td>
           <td><div class="actions">
             {% if b and b.pending %}<a class="btn btn-primary btn-sm" href="{{ url_for('payments.new', vehicle=v.number, **range_args) }}" aria-label="Pay {{ v.number }} {{ money(b.pending) }}">Pay</a>{% endif %}
             <a class="btn btn-quiet btn-sm" href="{{ url_for('fleet.vehicle_edit', vehicle_id=v.id) }}" aria-label="Edit {{ v.number }}">Edit</a>

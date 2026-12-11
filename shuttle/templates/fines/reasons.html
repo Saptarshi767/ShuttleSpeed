@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import money %}
+{% block title %}Fine reasons{% endblock %}
+{% block heading %}Fine reasons{% endblock %}
+{% block lede %}The reasons staff choose from when imposing a fine, with the amount usually charged.{% endblock %}
+{% block actions %}<a class="btn btn-quiet" href="{{ url_for('fines.fines') }}">Back to fines</a>{% endblock %}
+{% block content %}
+<div class="split">
+  <section class="panel" aria-label="Fine reasons">
+    <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th scope="col">Reason</th><th scope="col">Usual amount</th><th scope="col" class="num">Fines</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+        <tbody>
+        {% for r in reasons %}
+          <tr class="{{ 'is-excluded' if not r.active }}">
+            <td colspan="2">
+              <form class="reason-row" method="post" id="rf-{{ r.id }}">
+                <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="save"><input type="hidden" name="id" value="{{ r.id }}">
+                <label class="sr-only" for="rn-{{ r.id }}">Reason</label>
+                <input class="input input-sm" id="rn-{{ r.id }}" name="name" value="{{ r.name }}" maxlength="120" required>
+                <div class="money-input"><span>₹</span><label class="sr-only" for="ra-{{ r.id }}">Usual amount</label><input class="input input-sm" id="ra-{{ r.id }}" name="default_amount" value="{{ '%g'|format(r.default_amount) if r.default_amount else '' }}" inputmode="decimal" placeholder="None"></div>
+                <button class="btn btn-secondary btn-sm" type="submit">Save</button>
+              </form>
+              {% if not r.active %}<span class="sub">Hidden from the fine form</span>{% endif %}
+            </td>
+            <td class="num">{{ used.get(r.id, 0) }}</td>
+            <td>
+              <form method="post">
+                <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="toggle"><input type="hidden" name="id" value="{{ r.id }}">
+                <button class="btn btn-quiet btn-sm" type="submit">{{ 'Hide' if r.active else 'Show' }}</button>
+              </form>
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <form method="post" class="panel" novalidate aria-labelledby="add-h">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="add">
+    <div class="panel-head"><h2 id="add-h">Add a reason</h2></div>
+    <div class="panel-body">
+      <div class="fields">
+        <div class="field wide"><label for="name">Reason</label><input class="input" id="name" name="name" maxlength="120" required placeholder="e.g. AC not working"></div>
+        <div class="field wide"><label for="default_amount">Usual amount</label><div class="money-input"><span>₹</span><input class="input" id="default_amount" name="default_amount" inputmode="decimal" placeholder="Optional"></div>
+          <div class="hint">Filled in when this reason is chosen. Staff can change it per fine.</div></div>
+      </div>
+    </div>
+    <div class="panel-foot"><button class="btn btn-primary" type="submit">Add reason</button></div>
+  </form>
+</div>
+<p class="muted" style="margin-top: 16px">Reasons that have been used can be hidden but not deleted, so past fines keep their history.</p>
+{% endblock %}

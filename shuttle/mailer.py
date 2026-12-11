@@ -99,20 +99,21 @@ def _send_smtp(msg: EmailMessage, cfg: dict) -> None:
         raise MailError(f"{exc.__class__.__name__}: {exc}") from exc
 
 
-def _parts(msg: EmailMessage) -> tuple[str, list[tuple[str, bytes]]]:
-    body = msg.get_body(preferencelist=("plain",))
-    text = body.get_content() if body is not None else ""
+def _parts(msg: EmailMessage) -> tuple[str, str | None, list[tuple[str, bytes]]]:
+    plain = msg.get_body(preferencelist=("plain",))
+    html = msg.get_body(preferencelist=("html",))
     files = [(part.get_filename() or "attachment", part.get_payload(decode=True) or b"")
              for part in msg.iter_attachments()]
-    return text, files
+    return (plain.get_content() if plain is not None else ""), (html.get_content() if html is not None else None), files
 
 
 def _send_api(msg: EmailMessage, cfg: dict) -> None:
     provider = cfg["provider"]
-    text, files = _parts(msg)
+    text, html, files = _parts(msg)
     to = [a for _, a in getaddresses(msg.get_all("To", [])) if a]
     to_named = [(n, a) for n, a in getaddresses(msg.get_all("To", [])) if a]
     cc = [a for _, a in getaddresses(msg.get_all("Cc", [])) if a]
+    reply_to = parseaddr(msg["Reply-To"] or "")[1]
     sender = msg["From"] or cfg["from"]
     if provider == "brevo":
         name, email = parseaddr(sender)
@@ -122,13 +123,21 @@ def _send_api(msg: EmailMessage, cfg: dict) -> None:
             "subject": msg["Subject"] or "",
             "textContent": text,
         }
+        if html:
+            payload["htmlContent"] = html
         if cc:
             payload["cc"] = [{"email": a} for a in cc]
+        if reply_to:
+            payload["replyTo"] = {"email": reply_to}
         if files:
             payload["attachment"] = [{"name": n, "content": base64.b64encode(b).decode()} for n, b in files]
         headers = {"api-key": cfg["api_key"]}
     else:  # resend
         payload = {"from": sender, "to": to, "subject": msg["Subject"] or "", "text": text}
+        if html:
+            payload["html"] = html
+        if reply_to:
+            payload["reply_to"] = reply_to
         if cc:
             payload["cc"] = cc
         if files:

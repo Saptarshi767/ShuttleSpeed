@@ -161,8 +161,8 @@ def create_app(config: dict | None = None) -> Flask:
         db.session.execute(text("SELECT 1"))
         return {"status": "ok"}
 
-    from .views import admin, auth, fleet, main, payments, trips
-    for module in (auth, main, fleet, trips, payments, admin):
+    from .views import admin, auth, fines, fleet, main, payments, trips
+    for module in (auth, main, fleet, trips, payments, fines, admin):
         app.register_blueprint(module.bp)
 
     from . import billing, models
@@ -170,6 +170,7 @@ def create_app(config: dict | None = None) -> Flask:
         db.create_all()
         models.upgrade_schema()
         models.ensure_default_settings()
+        models.ensure_default_fine_reasons()
         _bootstrap_admin(app)
 
     from . import cli

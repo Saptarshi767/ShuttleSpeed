@@ -1,0 +1,23 @@
+{% from "emails/_frame.html" import frame, row with context %}
+{% call frame("Fine on " ~ f.vehicle_number, "A fine of ₹" ~ f.amount|inr(2) ~ " has been imposed on " ~ f.vehicle_number) %}
+<p style="margin:0 0 12px;font-size:15px">Hello {{ vehicle.fleet_partner if vehicle and vehicle.fleet_partner else 'Partner' }},</p>
+<p style="margin:0 0 18px;font-size:15px;line-height:1.55">A fine of <b style="color:#b42318">₹{{ f.amount|inr(2) }}</b> has been imposed on vehicle <b>{{ f.vehicle_number }}</b>. It will be deducted from the vehicle's next payment.</p>
+
+<p style="margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#d7261c">Fine details</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:18px">
+  {{ row("Vehicle", f.vehicle_number, True) }}
+  {{ row("Date", f.fine_date.strftime('%d %b %Y')) }}
+  {{ row("Reason", f.reason) }}
+  {% if f.note %}{{ row("Details", f.note) }}{% endif %}
+  {{ row("Amount", "₹" ~ f.amount|inr(2), True, "#b42318") }}
+</table>
+
+{% if pending|length > 1 %}
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:8px;background:#f8f9fc;border:1px solid #e0e4ed;border-radius:6px">
+  <tr><td style="padding:12px 14px;font-size:14px;line-height:1.6">
+    <b>{{ pending|length }} fines</b> totalling <b>₹{{ pending_total|inr(2) }}</b> are now waiting to be deducted from {{ f.vehicle_number }}'s next payment.
+  </td></tr>
+</table>
+{% endif %}
+<p style="margin:12px 0 0;font-size:13px;color:#5c6477">If you think this fine is wrong, reply to this email with the details before the next payment.</p>
+{% endcall %}

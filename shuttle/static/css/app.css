@@ -514,6 +514,23 @@ a.tag-link:hover { text-decoration: underline; }
 .void-form { display: grid; gap: var(--s3); max-width: 620px; }
 .void-row { display: flex; gap: var(--s2); }
 .void-row .input { flex: 1; min-width: 0; }
+
+/* fines and deductions */
+.reason-row { display: flex; gap: var(--s2); align-items: center; }
+.reason-row > .input { flex: 1; min-width: 0; }
+.reason-row .money-input { width: 130px; flex: none; }
+.ledger .minus dd { color: var(--danger); }
+.fine-pick { display: grid; gap: var(--s2); margin-top: var(--s4); padding-top: var(--s4); border-top: 1px solid var(--rule); }
+.fine-pick .check { font-weight: 500; align-items: flex-start; }
+.fine-pick .check b { color: var(--danger); }
+.pay-breakdown { margin-top: var(--s3); }
+.fines-layout { grid-template-columns: minmax(0, 2.4fr) minmax(300px, 1fr); }
+.fine-reason { min-width: 200px; }
+.fines-layout .actions { flex-direction: column; align-items: flex-end; gap: 4px; }
+.fines-layout .table td, .fines-layout .table th { padding-left: 12px; padding-right: 12px; }
+@media (max-width: 1100px) { .fines-layout { grid-template-columns: minmax(0, 1fr); } }
+.money-input .input + span { border-right: 1px solid var(--rule-strong); border-left: 0; border-radius: 0 var(--r) var(--r) 0; }
+.money-input .input:first-child { border-radius: var(--r) 0 0 var(--r); }
 .mail-path { word-break: break-all; padding: var(--s2) var(--s3); background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-sm); }
 .mail-sample { margin: 0; padding: var(--s3); font: 12px/1.5 var(--font-mono); background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-sm); overflow-x: auto; color: var(--ink-2); }
 .page-actions form { display: contents; }

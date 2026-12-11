@@ -1,0 +1,29 @@
+{# Shared email shell: table layout and inline styles, which is what mail clients render reliably. #}
+{% macro row(label, value, strong=False, color="#121a2e") -%}
+<tr>
+  <td style="padding:7px 0;color:#5c6477;font-size:14px;border-bottom:1px solid #e0e4ed">{{ label }}</td>
+  <td style="padding:7px 0;text-align:right;font-size:14px;border-bottom:1px solid #e0e4ed;color:{{ color }};{{ 'font-weight:700;' if strong }}">{{ value }}</td>
+</tr>
+{%- endmacro %}
+{% macro frame(title, preheader) -%}
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ title }}</title></head>
+<body style="margin:0;padding:0;background:#f3f5f9;font-family:'Segoe UI',Arial,Helvetica,sans-serif;color:#121a2e">
+<span style="display:none;max-height:0;overflow:hidden;opacity:0">{{ preheader }}</span>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f5f9;padding:24px 12px">
+  <tr><td align="center">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border:1px solid #e0e4ed;border-radius:10px">
+      <tr><td style="padding:22px 28px 14px;border-bottom:3px solid #13285a">
+        {% if logo_url %}<img src="{{ logo_url }}" width="180" alt="{{ company }}" style="display:block;border:0;width:180px;height:auto">
+        {% else %}<span style="font-size:22px;font-weight:800;color:#13285a">Shuttle</span><span style="font-size:22px;font-weight:800;color:#d7261c">Speed</span>{% endif %}
+      </td></tr>
+      <tr><td style="padding:24px 28px 8px">{{ caller() }}</td></tr>
+      <tr><td style="padding:16px 28px 24px;font-size:13px;color:#5c6477;line-height:1.5;border-top:1px solid #e0e4ed">
+        Regards,<br><b style="color:#121a2e">{{ company }} accounts</b>
+        {% if billing_email %}<br>Billing queries: <a href="mailto:{{ billing_email }}" style="color:#13285a">{{ billing_email }}</a> (or reply to this email){% endif %}
+      </td></tr>
+    </table>
+  </td></tr>
+</table>
+</body></html>
+{%- endmacro %}

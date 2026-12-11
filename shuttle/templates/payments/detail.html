@@ -7,6 +7,7 @@
 {% block actions %}
 <a class="btn btn-secondary" href="{{ url_for('payments.invoice', payment_id=p.id) }}" target="_blank" rel="noopener">View invoice PDF</a>
 <a class="btn btn-secondary" href="{{ url_for('payments.invoice', payment_id=p.id, download=1) }}">Download</a>
+<a class="btn btn-secondary" href="{{ url_for('payments.email_preview', payment_id=p.id) }}" target="_blank" rel="noopener">Preview email</a>
 {% if not p.is_void %}
 <form method="post" action="{{ url_for('payments.email', payment_id=p.id) }}" data-busy="Sending…">
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
@@ -37,7 +38,10 @@
     <dl class="ledger">
       <div><dt>Fixed</dt><span class="leader"></span><dd>{{ money(p.fixed_amount, 2) }}</dd></div>
       <div><dt>Capacity-wise<small>{{ p.passengers|inr }} passengers, {{ p.trips }} trips</small></dt><span class="leader"></span><dd>{{ money(p.capacity_amount, 2) }}</dd></div>
-      <div class="total"><dt>Paid</dt><span class="leader"></span><dd>{{ money(p.amount, 2) }}</dd></div>
+      <div><dt>Gross billing</dt><span class="leader"></span><dd>{{ money(p.gross, 2) }}</dd></div>
+      {% if p.fine_amount %}<div class="minus"><dt>Less fines<small>{{ p.fines|length }} fine{{ 's' if p.fines|length != 1 }}</small></dt><span class="leader"></span><dd>- {{ money(p.fine_amount, 2) }}</dd></div>{% endif %}
+      {% if p.vendor_type or p.tds_amount %}<div class="minus"><dt>Less TDS @ {{ '%g'|format(p.tds_rate) }}%<small>{{ p.vendor_type_label or 'Vendor' }}</small></dt><span class="leader"></span><dd>- {{ money(p.tds_amount, 2) }}</dd></div>{% endif %}
+      <div class="total"><dt>Net paid</dt><span class="leader"></span><dd>{{ money(p.amount, 2) }}</dd></div>
     </dl>
   </div>
   {% if p.note %}<p class="notice pay-note">{{ p.note }}</p>{% endif %}
@@ -54,10 +58,27 @@
         <tr><td class="nowrap">{{ d.day.strftime('%a %d %b %Y') }}</td><td class="num">{{ d.trips }}</td><td class="num">{{ d.passengers }}</td><td class="muted">{{ d.rule }}</td><td class="num strong">{{ money(d.amount, 2) }}</td></tr>
       {% endfor %}
       </tbody>
-      <tfoot><tr><td colspan="4">Total</td><td class="num">{{ money(p.amount, 2) }}</td></tr></tfoot>
+      <tfoot><tr><td colspan="4">Gross billing</td><td class="num">{{ money(p.gross, 2) }}</td></tr></tfoot>
     </table>
   </div>
 </section>
+
+{% if p.fines %}
+<section class="panel" aria-labelledby="pf-h">
+  <div class="panel-head"><h2 id="pf-h">Fines deducted</h2><span class="note">{{ 'Back to waiting if this payment is voided' if not p.is_void else '' }}</span></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th scope="col">Date</th><th scope="col">Reason</th><th scope="col">Details</th><th scope="col" class="num">Amount</th></tr></thead>
+      <tbody>
+      {% for f in p.fines %}
+        <tr><td class="nowrap">{{ f.fine_date.strftime('%d %b %Y') }}</td><td>{{ f.reason }}</td><td class="muted">{{ f.note or '' }}</td><td class="num strong neg">- {{ money(f.amount, 2) }}</td></tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><td colspan="3">Total fines</td><td class="num neg">- {{ money(p.fine_amount, 2) }}</td></tr></tfoot>
+    </table>
+  </div>
+</section>
+{% endif %}
 
 {% if current_user.is_admin and not p.is_void %}
 <section class="section" aria-labelledby="void-h">

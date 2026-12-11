@@ -89,6 +89,58 @@ def load_user(raw_id: str):
     return user
 
 
+VENDOR_TYPES = {"INDIVIDUAL": "Individual", "PARTNERSHIP": "Partnership", "PROPRIETORSHIP": "Proprietorship"}
+TDS_SETTING = {"INDIVIDUAL": "tds_individual", "PARTNERSHIP": "tds_partnership", "PROPRIETORSHIP": "tds_proprietorship"}
+
+
+class FineReason(db.Model):
+    """A reason a fine can be imposed for, with an optional usual amount (Fine reasons page)."""
+    __tablename__ = "fine_reasons"
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), unique=True, nullable=False)
+    default_amount = db.Column(db.Float, nullable=True)
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
+class Fine(db.Model):
+    """A fine imposed on a vehicle. It is deducted from the vehicle's next payment.
+
+    outstanding: not cancelled and payment_id is None
+    deducted:    payment_id set (locked; voiding that payment makes it outstanding again)
+    cancelled:   cancelled_at set (only while outstanding)
+    """
+    __tablename__ = "fines"
+
+    id = db.Column(db.Integer, primary_key=True)
+    vehicle_number = db.Column(db.String(20), nullable=False, index=True)
+    fine_date = db.Column(db.Date, nullable=False)
+    reason_id = db.Column(db.Integer, db.ForeignKey("fine_reasons.id"), nullable=True)
+    reason = db.Column(db.String(120), nullable=False)       # snapshot of the reason name
+    amount = db.Column(db.Float, nullable=False)
+    note = db.Column(db.String(500), nullable=True)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    payment_id = db.Column(db.Integer, db.ForeignKey("payments.id"), nullable=True, index=True)
+    cancelled_at = db.Column(db.DateTime, nullable=True)
+    cancelled_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    cancel_reason = db.Column(db.String(200), nullable=True)
+    # notice email to the vendor: sent | saved | failed | no_email | skipped
+    email_status = db.Column(db.String(20), nullable=True)
+    email_error = db.Column(db.String(400), nullable=True)
+
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+    cancelled_by = db.relationship("User", foreign_keys=[cancelled_by_id])
+    payment = db.relationship("Payment", back_populates="fines")
+
+    @property
+    def status(self) -> str:
+        if self.cancelled_at is not None:
+            return "cancelled"
+        return "deducted" if self.payment_id else "outstanding"
+
+
 class AuthCode(db.Model):
     """A one-time 6-digit code sent by email, for signing in or resetting a password.
     Only an HMAC of the code is stored."""
@@ -119,6 +171,8 @@ class Vehicle(db.Model):
     fleet_partner = db.Column(db.String(120), nullable=True)   # shown as "Vendor name"
     vendor_email = db.Column(db.String(255), nullable=True)
     vendor_phone = db.Column(db.String(20), nullable=True)
+    # decides the TDS rate (Payment rules > TDS slab)
+    vendor_type = db.Column(db.String(20), nullable=False, default="INDIVIDUAL")
     remark = db.Column(db.Text, nullable=True)
     active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
@@ -127,6 +181,10 @@ class Vehicle(db.Model):
     @property
     def status_label(self) -> str:
         return billing.PAYMENT_STATUSES.get(self.payment_status, self.payment_status)
+
+    @property
+    def vendor_type_label(self) -> str:
+        return VENDOR_TYPES.get(self.vendor_type or "INDIVIDUAL", self.vendor_type)
 
     def terms(self) -> billing.VehicleTerms:
         return billing.VehicleTerms(
@@ -220,6 +278,12 @@ class Payment(db.Model):
     passengers = db.Column(db.Integer, nullable=False, default=0)
     fixed_amount = db.Column(db.Float, nullable=False, default=0.0)
     capacity_amount = db.Column(db.Float, nullable=False, default=0.0)
+    # amount = net paid to the vendor = gross billing - fines - TDS
+    gross_amount = db.Column(db.Float, nullable=True)       # None on payments made before deductions existed
+    fine_amount = db.Column(db.Float, nullable=False, default=0.0)
+    vendor_type = db.Column(db.String(20), nullable=True)
+    tds_rate = db.Column(db.Float, nullable=False, default=0.0)   # percent
+    tds_amount = db.Column(db.Float, nullable=False, default=0.0)
     amount = db.Column(db.Float, nullable=False, default=0.0)
     paid_on = db.Column(db.Date, nullable=False)
     reference = db.Column(db.String(80), nullable=True)
@@ -238,6 +302,19 @@ class Payment(db.Model):
     voided_by = db.relationship("User", foreign_keys=[voided_by_id])
     days = db.relationship("PaymentDay", back_populates="payment", order_by="PaymentDay.day",
                            cascade="all, delete-orphan")
+    fines = db.relationship("Fine", back_populates="payment", order_by="Fine.fine_date")
+
+    @property
+    def gross(self) -> float:
+        return self.gross_amount if self.gross_amount is not None else self.amount
+
+    @property
+    def vendor_type_label(self) -> str:
+        return VENDOR_TYPES.get(self.vendor_type or "", self.vendor_type or "")
+
+    @property
+    def deductions(self) -> float:
+        return round((self.fine_amount or 0) + (self.tds_amount or 0), 2)
 
     EMAIL_LABELS = {
         "sent": "Emailed",
@@ -280,8 +357,12 @@ def upgrade_schema() -> None:
     """Add columns introduced after the first release to an existing database."""
     inspector = db.inspect(db.engine)
     added = {
-        "vehicles": (("vendor_email", "VARCHAR(255)"), ("vendor_phone", "VARCHAR(20)")),
+        "vehicles": (("vendor_email", "VARCHAR(255)"), ("vendor_phone", "VARCHAR(20)"),
+                     ("vendor_type", "VARCHAR(20) NOT NULL DEFAULT 'INDIVIDUAL'")),
         "users": (("must_change_password", "BOOLEAN NOT NULL DEFAULT FALSE"),),
+        "payments": (("gross_amount", "FLOAT"), ("fine_amount", "FLOAT NOT NULL DEFAULT 0"),
+                     ("vendor_type", "VARCHAR(20)"), ("tds_rate", "FLOAT NOT NULL DEFAULT 0"),
+                     ("tds_amount", "FLOAT NOT NULL DEFAULT 0")),
     }
     with db.engine.begin() as conn:
         for table, columns in added.items():
@@ -304,7 +385,35 @@ DEFAULT_SETTINGS = {
     "single_anchor_policy": billing.POLICY_CAPACITY,
     "large_vehicle_threshold": "27",
     "billable_statuses": "COMPLETED",
+    # TDS slab, percent of gross billing, by vendor type
+    "tds_individual": "1",
+    "tds_partnership": "2",
+    "tds_proprietorship": "1",
+    # accounts contact shown in vendor emails, used as Reply-To and copied on them
+    "billing_email": "",
 }
+
+DEFAULT_FINE_REASONS = [
+    ("Late reporting", 500), ("Trip missed", 1000), ("Vehicle not clean", 300),
+    ("Driver misconduct", 1000), ("Over speeding", 1000), ("Unauthorised driver", 2000),
+]
+
+
+def ensure_default_fine_reasons() -> None:
+    if FineReason.query.count() == 0:
+        for name, amount in DEFAULT_FINE_REASONS:
+            db.session.add(FineReason(name=name, default_amount=amount, active=True))
+        db.session.commit()
+
+
+def tds_rate(vendor_type: str | None, settings: dict[str, str] | None = None) -> float:
+    """TDS percent for a vendor type, from the slab on the Payment rules page."""
+    s = settings or get_settings()
+    key = TDS_SETTING.get(vendor_type or "INDIVIDUAL", "tds_individual")
+    try:
+        return float(s.get(key) or 0)
+    except ValueError:
+        return 0.0
 
 
 def ensure_default_settings() -> None:

@@ -7,7 +7,8 @@
 {% block actions %}
 {{ range_form(period) }}
 <button class="btn btn-secondary" type="button" data-print>Print</button>
-{% if vehicle %}<a class="btn btn-secondary" href="{{ url_for('fleet.vehicle_edit', vehicle_id=vehicle.id) }}">Change terms</a>{% endif %}
+{% if vehicle %}<a class="btn btn-secondary" href="{{ url_for('fleet.vehicle_edit', vehicle_id=vehicle.id) }}">Change terms</a>
+<a class="btn btn-secondary" href="{{ url_for('fines.fines', vehicle=number) }}">Impose fine</a>{% endif %}
 {% if balance and balance.pending %}<a class="btn btn-primary" href="{{ url_for('payments.new', vehicle=number, **{'from': period.start.isoformat(), 'to': period.end.isoformat()}) }}">Pay {{ money(balance.pending) }}</a>{% endif %}
 {% endblock %}
 {% block content %}
@@ -36,10 +37,15 @@
     <dl class="ledger">
       <div><dt>Fixed<small>{{ summary.fixed_days }} day{{ 's' if summary.fixed_days != 1 }} with a fixed amount</small></dt><span class="leader"></span><dd>{{ money(summary.fixed, 2) }}</dd></div>
       <div><dt>Capacity-wise<small>{{ summary.passengers|inr }} passengers, {{ summary.trips }} trips</small></dt><span class="leader"></span><dd>{{ money(summary.capacity, 2) }}</dd></div>
-      <div class="total"><dt>Net payable</dt><span class="leader"></span><dd>{{ money(summary.total, 2) }}</dd></div>
+      <div class="total"><dt>Gross billing</dt><span class="leader"></span><dd>{{ money(summary.total, 2) }}</dd></div>
       {% if balance %}
       <div><dt>Paid<small>{{ balance.invoices|length }} day{{ 's' if balance.invoices|length != 1 }} invoiced</small></dt><span class="leader"></span><dd class="pos">{{ money(balance.paid, 2) }}</dd></div>
       <div><dt>Pending<small>{{ balance.unpaid_days|length }} day{{ 's' if balance.unpaid_days|length != 1 }} not paid yet</small></dt><span class="leader"></span><dd>{{ money(balance.pending, 2) }}</dd></div>
+      {% if balance.pending %}
+      {% if s.fine_total %}<div class="minus"><dt>Less fines<small><a href="{{ url_for('fines.fines', q=number) }}">{{ fines|length }} waiting</a></small></dt><span class="leader"></span><dd>- {{ money(s.fine_total, 2) }}</dd></div>{% endif %}
+      <div class="minus"><dt>Less TDS @ {{ '%g'|format(s.tds_rate) }}%<small>{{ vehicle.vendor_type_label if vehicle else 'Individual' }}</small></dt><span class="leader"></span><dd>- {{ money(s.tds, 2) }}</dd></div>
+      <div class="total"><dt>Net to pay now</dt><span class="leader"></span><dd>{{ money(s.net, 2) }}</dd></div>
+      {% endif %}
       {% endif %}
     </dl>
     {% endif %}

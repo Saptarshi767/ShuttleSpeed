@@ -1,0 +1,26 @@
+Hello {{ p.vendor_name or 'Partner' }},
+
+We have paid Rs. {{ p.amount|inr(2) }} for vehicle {{ p.vehicle_number }} for {{ p.period_start.strftime('%d %b %Y') }} to {{ p.period_end.strftime('%d %b %Y') }}.
+The invoice {{ p.invoice_no }} is attached with the amount for each day.
+
+BILLING SUMMARY
+  Invoice no.          {{ p.invoice_no }}
+  Trips / passengers   {{ p.trips }} trips, {{ p.passengers|inr }} passengers
+  Fixed amounts        Rs. {{ p.fixed_amount|inr(2) }}
+  Capacity-wise        Rs. {{ p.capacity_amount|inr(2) }}
+  Gross billing        Rs. {{ p.gross|inr(2) }}
+{% if p.fine_amount %}  Less fines ({{ p.fines|length }})       - Rs. {{ p.fine_amount|inr(2) }}
+{% endif %}{% if p.vendor_type or p.tds_amount %}  Less TDS @ {{ '%g'|format(p.tds_rate) }}%{% if p.vendor_type %} ({{ p.vendor_type_label }}){% endif %}  - Rs. {{ p.tds_amount|inr(2) }}
+{% endif %}  NET PAID             Rs. {{ p.amount|inr(2) }}
+{% if p.fines %}
+FINES DEDUCTED
+{% for f in p.fines %}  {{ f.fine_date.strftime('%d %b %Y') }}  {{ f.reason }}{% if f.note %} ({{ f.note }}){% endif %}  - Rs. {{ f.amount|inr(2) }}
+{% endfor %}{% endif %}
+Paid on: {{ p.paid_on.strftime('%d %b %Y') }}
+{% if p.reference %}Payment reference: {{ p.reference }}
+{% endif %}{% if p.note %}Note: {{ p.note }}
+{% endif %}
+Regards,
+{{ company }} accounts
+{% if billing_email %}Billing queries: {{ billing_email }} (or reply to this email)
+{% endif %}

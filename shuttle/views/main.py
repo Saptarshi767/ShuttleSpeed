@@ -74,7 +74,10 @@ def vehicle_statement(number: str):
         abort(404)
     period.vehicles = [s for s in period.vehicles if s.number == number]
     balances, _ = payments.balances(period)
+    balance = balances.get(number)
     paid = payments.paid_days(start, end, [number])
+    fines = payments.outstanding_fines(number)
+    settlement = payments.settle(balance.pending if balance else 0, fines, vehicle.vendor_type if vehicle else None)
     return render_template("reports/statement.html", period=period, summary=summary,
-                           vehicle=vehicle, number=number, balance=balances.get(number),
+                           vehicle=vehicle, number=number, balance=balance, fines=fines, s=settlement,
                            paid={day: hit.payment for (_, day), hit in paid.items()})

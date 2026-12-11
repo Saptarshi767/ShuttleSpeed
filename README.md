@@ -5,6 +5,9 @@ A small web app for a shuttle operator's accounts team. It reads the trip export
 - **Pricing, per vehicle per day.** Fixed vehicles get a fixed amount (default ₹3,500) for the first and last trip of the day, as long as the first starts by 10:00 and the last after 15:30. Every other trip is paid per passenger (default ₹70). Capacity vehicles are paid per passenger on every trip (default ₹75). All amounts and cut-offs can be changed on the Payment rules page.
 - **Upload Excel, download Excel.** Upload the vehicle sheet, the trip export and (optionally) the revenue export. Download a payment workbook with a trip-by-trip audit sheet.
 - **Paid and pending.** Each vehicle shows its payout, how much is paid and how much is pending. **Pay** records the payment, creates an invoice (`INV-YYYYMM-0001`) and emails the PDF to the vendor.
+- **Fines.** **Fines imposed** records a fine on a vehicle (date, reason, amount, details) and can email the vendor a fine notice. Waiting fines are deducted from the vehicle's next payment (each can be unticked on the Pay page). Administrators keep the list on **Fine reasons**, each with a usual amount. Voiding a payment puts its fines back to waiting.
+- **TDS.** Each vehicle has a vendor type: Individual (1%), Partnership (2%) or Proprietorship (1%); the slab is editable on **Payment rules**. TDS is taken on the gross billing, before fines, rounded to the rupee. Net paid = gross billing - fines - TDS, shown on the Pay page, invoice PDF and billing email.
+- **Billing email.** Each payment sends an HTML email with the billing summary, the fines deducted and the TDS, plus the invoice PDF. The **Billing email** on Payment rules is shown in it, copied on it and used for replies. **Preview email** on a payment shows exactly what the vendor gets.
 - **No pay.** Any trip can be marked "no pay" in the Trip ledger until its day is paid. Paid days are locked so they always match the invoice; an administrator can void a payment to unlock them.
 - **Users.** Sign in with email or phone number and a password, or with a 6-digit code emailed to you. **Forgot password** emails a reset code. There are two roles: Administrator and Accounts staff.
 
@@ -157,6 +160,7 @@ shuttle/
   payments.py               paid / pending, recording payments, invoice PDF, email
   mailer.py                 sending mail: SMTP, or the Brevo / Resend HTTPS APIs
   otp.py                    emailed 6-digit codes for sign-in and password reset
+  emails.py                 billing email and fine notice (templates/emails/)
   hosts.py                  optional split over auth. / app. / admin. subdomains
   cli.py                    flask sole-admin / set-password commands
   importers.py              Excel / CSV upload parsing and templates

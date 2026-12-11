@@ -1,0 +1,48 @@
+{% from "emails/_frame.html" import frame, row with context %}
+{% set period = p.period_start.strftime('%d %b %Y') ~ ' to ' ~ p.period_end.strftime('%d %b %Y') %}
+{% call frame("Payment " ~ p.invoice_no, "We have paid ₹" ~ p.amount|inr(2) ~ " for " ~ p.vehicle_number ~ ", " ~ period) %}
+<p style="margin:0 0 12px;font-size:15px">Hello {{ p.vendor_name or 'Partner' }},</p>
+<p style="margin:0 0 18px;font-size:15px;line-height:1.55">We have paid <b>₹{{ p.amount|inr(2) }}</b> for vehicle <b>{{ p.vehicle_number }}</b> for {{ period }}. The invoice <b>{{ p.invoice_no }}</b> is attached with the amount for each day.</p>
+
+<p style="margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#13285a">Billing summary</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:18px">
+  {{ row("Invoice no.", p.invoice_no) }}
+  {{ row("Billing period", period) }}
+  {{ row("Trips / passengers", p.trips ~ " trips, " ~ (p.passengers|inr) ~ " passengers") }}
+  {{ row("Fixed amounts", "₹" ~ p.fixed_amount|inr(2)) }}
+  {{ row("Capacity-wise", "₹" ~ p.capacity_amount|inr(2)) }}
+  {{ row("Gross billing", "₹" ~ p.gross|inr(2), True) }}
+  {% if p.fine_amount %}{{ row("Less fines (" ~ p.fines|length ~ ")", "- ₹" ~ p.fine_amount|inr(2), False, "#b42318") }}{% endif %}
+  {% if p.vendor_type or p.tds_amount %}{{ row("Less TDS @ " ~ ('%g'|format(p.tds_rate)) ~ "%" ~ (" (" ~ p.vendor_type_label ~ ")" if p.vendor_type else ""), "- ₹" ~ p.tds_amount|inr(2), False, "#b42318") }}{% endif %}
+  <tr>
+    <td style="padding:10px 0;font-size:16px;font-weight:800;color:#13285a;border-top:2px solid #13285a">Net paid</td>
+    <td style="padding:10px 0;text-align:right;font-size:16px;font-weight:800;color:#13285a;border-top:2px solid #13285a">₹{{ p.amount|inr(2) }}</td>
+  </tr>
+</table>
+
+{% if p.fines %}
+<p style="margin:0 0 6px;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:#d7261c">Fines deducted</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:18px;font-size:14px">
+  <tr style="background:#fdeceb">
+    <th align="left" style="padding:7px 8px;font-size:12px;color:#13285a">Date</th>
+    <th align="left" style="padding:7px 8px;font-size:12px;color:#13285a">Reason</th>
+    <th align="right" style="padding:7px 8px;font-size:12px;color:#13285a">Amount</th>
+  </tr>
+  {% for f in p.fines %}
+  <tr>
+    <td style="padding:7px 8px;border-bottom:1px solid #e0e4ed;white-space:nowrap">{{ f.fine_date.strftime('%d %b %Y') }}</td>
+    <td style="padding:7px 8px;border-bottom:1px solid #e0e4ed">{{ f.reason }}{% if f.note %}<br><span style="color:#5c6477;font-size:13px">{{ f.note }}</span>{% endif %}</td>
+    <td style="padding:7px 8px;border-bottom:1px solid #e0e4ed;text-align:right;color:#b42318;white-space:nowrap">- ₹{{ f.amount|inr(2) }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% endif %}
+
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:8px;background:#f8f9fc;border:1px solid #e0e4ed;border-radius:6px">
+  <tr><td style="padding:12px 14px;font-size:14px;line-height:1.6">
+    <b>Paid on:</b> {{ p.paid_on.strftime('%d %b %Y') }}{% if p.reference %}<br><b>Payment reference:</b> {{ p.reference }}{% endif %}
+    {% if p.note %}<br><b>Note:</b> {{ p.note }}{% endif %}
+  </td></tr>
+</table>
+{% if p.tds_amount %}<p style="margin:10px 0 0;font-size:12px;color:#5c6477">TDS of ₹{{ p.tds_amount|inr(2) }} ({{ '%g'|format(p.tds_rate) }}% of the gross billing) has been deducted and will be deposited against your PAN.</p>{% endif %}
+{% endcall %}

@@ -137,6 +137,37 @@
     });
   });
 
+  // ---- fine form: show the chosen reason's usual amount ----
+  var fineReason = document.querySelector("[data-fine-reason]");
+  var fineAmount = document.querySelector("[data-fine-amount]");
+  if (fineReason && fineAmount) {
+    var showUsual = function () {
+      var opt = fineReason.options[fineReason.selectedIndex];
+      var usual = opt ? opt.getAttribute("data-amount") : "";
+      fineAmount.placeholder = usual ? usual : "Amount";
+      if (usual && !fineAmount.value) fineAmount.value = usual;
+    };
+    fineReason.addEventListener("change", function () { fineAmount.value = ""; showUsual(); });
+    showUsual();
+  }
+
+  // ---- pay page: net amount updates as fines are ticked ----
+  var payForm = document.querySelector("[data-pay-net]");
+  if (payForm) {
+    var gross = Number(payForm.getAttribute("data-gross")), tds = Number(payForm.getAttribute("data-tds"));
+    var fmt = function (n) { return "\u20b9" + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+    var recalc = function () {
+      var fines = 0;
+      payForm.querySelectorAll("input[name=fine_ids]:checked").forEach(function (c) { fines += Number(c.getAttribute("data-amount")); });
+      var net = Math.round((gross - fines - tds) * 100) / 100;
+      document.querySelectorAll("[data-out=fines]").forEach(function (el) { el.textContent = "- " + fmt(fines); });
+      document.querySelectorAll("[data-out=net]").forEach(function (el) { el.textContent = fmt(net); });
+      var btn = payForm.querySelector("button[type=submit]");
+      if (btn) btn.textContent = "Mark " + fmt(net) + " as paid";
+    };
+    payForm.querySelectorAll("input[name=fine_ids]").forEach(function (c) { c.addEventListener("change", recalc); });
+  }
+
   // ---- one submit per click: a double click or Enter + click must not post twice ----
   // (a second "change password" post arrives with the old sign-in and bounces to the login page)
   document.querySelectorAll('form[method="post"], form[method="POST"]').forEach(function (form) {

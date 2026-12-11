@@ -1,0 +1,20 @@
+Hello {{ vehicle.fleet_partner if vehicle and vehicle.fleet_partner else 'Partner' }},
+
+A fine of Rs. {{ f.amount|inr(2) }} has been imposed on vehicle {{ f.vehicle_number }}.
+It will be deducted from the vehicle's next payment.
+
+FINE DETAILS
+  Vehicle   {{ f.vehicle_number }}
+  Date      {{ f.fine_date.strftime('%d %b %Y') }}
+  Reason    {{ f.reason }}
+{% if f.note %}  Details   {{ f.note }}
+{% endif %}  Amount    Rs. {{ f.amount|inr(2) }}
+{% if pending|length > 1 %}
+{{ pending|length }} fines totalling Rs. {{ pending_total|inr(2) }} are now waiting to be deducted from the next payment.
+{% endif %}
+If you think this fine is wrong, reply to this email with the details before the next payment.
+
+Regards,
+{{ company }} accounts
+{% if billing_email %}Billing queries: {{ billing_email }} (or reply to this email)
+{% endif %}

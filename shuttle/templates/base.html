@@ -33,6 +33,7 @@
         {{ nav_link(ep in ('main.payment_report', 'main.vehicle_statement'), url_for('main.payment_report'), 'Payment report') }}
         {{ nav_link(ep.startswith('trips.') and not ep.startswith('trips.upload'), url_for('trips.ledger'), 'Trip ledger') }}
         {{ nav_link(ep.startswith('payments.'), url_for('payments.history'), 'Payments') }}
+        {{ nav_link(ep in ('fines.fines',), url_for('fines.fines'), 'Fines imposed') }}
       </div>
       <div class="nav-group">
         <div class="nav-group-label">Data</div>
@@ -44,6 +45,7 @@
       <div class="nav-group">
         <div class="nav-group-label">Administration</div>
         {{ nav_link(ep == 'admin.settings', url_for('admin.settings'), 'Payment rules') }}
+        {{ nav_link(ep == 'fines.reasons', url_for('fines.reasons'), 'Fine reasons') }}
         {{ nav_link(ep.startswith('admin.user'), url_for('admin.users'), 'Users and access') }}
       </div>
       {% endif %}
