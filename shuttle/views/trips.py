@@ -9,7 +9,8 @@ from .. import billing, payments
 from ..extensions import db
 from ..importers import (IMPORTERS, ImportFileError, clean_vehicle, template_workbook, to_date, to_int,
                          to_time)
-from ..models import Route, Trip, UploadLog, Vehicle, billable_statuses, get_rules
+from ..models import (Route, Trip, UploadLog, Vehicle, billable_statuses, get_rules, vendor_names,
+                      vendor_vehicles)
 from ..reports import build_period, resolve_range
 from ..security import admin_required, safe_next
 
@@ -38,11 +39,15 @@ def ledger():
     vehicle_q = clean_vehicle(request.args.get("vehicle"))
     route_q = (request.args.get("route") or "").strip()
     category = request.args.get("category") or ""
-    period = build_period(start, end, vehicle_query=vehicle_q or None)
+    vendor = (request.args.get("vendor") or "").strip()
+    period = build_period(start, end, vehicle_query=vehicle_q or None, vendor=vendor or None)
 
     query = Trip.query.filter(Trip.trip_date >= start, Trip.trip_date <= end)
     if vehicle_q:
         query = query.filter(Trip.vehicle_number.contains(vehicle_q))
+    only = vendor_vehicles(vendor)
+    if only is not None:
+        query = query.filter(Trip.vehicle_number.in_(only or [""]))
     if route_q:
         query = query.filter(Trip.route_name.ilike(f"%{route_q}%"))
     trips = query.order_by(Trip.trip_date.desc(), Trip.vehicle_number, Trip.trip_time).all()
@@ -75,7 +80,7 @@ def ledger():
     return render_template(
         "trips/ledger.html", rows=visible, count=len(rows), total_amount=total_amount,
         page=page, pages=pages, period=period, vehicle_q=vehicle_q, route_q=route_q,
-        category=category, categories=CATEGORY_FILTERS, paid=paid,
+        category=category, categories=CATEGORY_FILTERS, paid=paid, vendor=vendor, vendors=vendor_names(),
         routes=[r.name for r in Route.query.order_by(Route.name).all()],
     )
 

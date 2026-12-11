@@ -28,6 +28,7 @@
       {% if is_fixed %}
       <dt>Fixed per day</dt><dd>{{ money(vehicle.fixed_amount if vehicle and vehicle.fixed_amount is not none else period.rules.default_fixed_amount) }} <span class="muted">for first + last trip</span></dd>
       <dt>Other trips</dt><dd>{{ money(vehicle.seat_rate if vehicle and vehicle.seat_rate is not none else period.rules.middle_trip_rate) }} <span class="muted">per passenger</span></dd>
+      <dt>Saturday fixed</dt><dd>{{ money(period.rules.saturday_fixed(vehicle.saturday_fixed_amount if vehicle else none)) }} <span class="muted">(slab ₹{{ period.rules.saturday_fixed_min|inr }}–₹{{ period.rules.saturday_fixed_max|inr }})</span></dd>
       <dt>Fixed only if</dt><dd>first trip by {{ period.rules.morning_cutoff.strftime('%H:%M') }}, last trip after {{ period.rules.evening_cutoff.strftime('%H:%M') }}</dd>
       {% else %}
       <dt>Every trip</dt><dd>{{ money(vehicle.seat_rate if vehicle.seat_rate is not none else period.rules.capacity_vehicle_rate) }} <span class="muted">per passenger</span></dd>

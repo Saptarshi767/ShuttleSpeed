@@ -78,6 +78,15 @@ class Rules:
     basis: str = BASIS_PASSENGERS
     single_anchor_policy: str = POLICY_CAPACITY
     large_vehicle_threshold: int = 27
+    # Saturday slab: fixed vehicles get this fixed amount on Saturdays, kept within min..max
+    saturday_fixed_amount: float = 2000.0
+    saturday_fixed_min: float = 2000.0
+    saturday_fixed_max: float = 3000.0
+
+    def saturday_fixed(self, own: float | None) -> float:
+        """The vehicle's Saturday fixed amount (or the default), held inside the Saturday slab."""
+        amount = own if own is not None else self.saturday_fixed_amount
+        return min(max(amount, self.saturday_fixed_min), self.saturday_fixed_max)
 
 
 @dataclass(frozen=True)
@@ -86,6 +95,7 @@ class VehicleTerms:
     fixed_amount: float | None = None
     seat_rate: float | None = None
     capacity: int | None = None
+    saturday_fixed_amount: float | None = None
 
 
 @dataclass(frozen=True)
@@ -164,8 +174,11 @@ def _units(trip: TripInput, terms: VehicleTerms, rules: Rules) -> int:
     return int(trip.passengers or 0)
 
 
-def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules) -> DayResult:
-    """Apply the payout rules to one vehicle's trips on one day."""
+def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, saturday: bool = False) -> DayResult:
+    """Apply the payout rules to one vehicle's trips on one day.
+
+    On a Saturday a fixed vehicle's fixed amount comes from the Saturday slab
+    (Rules.saturday_fixed) instead of its weekday amount. Per-passenger rates are unchanged."""
     ordered = sorted(trips, key=lambda t: (t.start, str(t.key)))
     billable = [t for t in ordered if not t.excluded]
     unit_label = "seats" if rules.basis == BASIS_SEATS else "pax"
@@ -203,8 +216,12 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules) -
         mode, note = MODE_CAPACITY_VEHICLE, f"Capacity vehicle: every trip paid at {fmt_money(rate)} per passenger"
 
     elif billable:
-        fixed = terms.fixed_amount if terms.fixed_amount is not None else rules.default_fixed_amount
+        if saturday:
+            fixed = rules.saturday_fixed(terms.saturday_fixed_amount)
+        else:
+            fixed = terms.fixed_amount if terms.fixed_amount is not None else rules.default_fixed_amount
         rate = terms.seat_rate if terms.seat_rate is not None else rules.middle_trip_rate
+        sat = "Saturday " if saturday else ""
         first, last = billable[0], billable[-1]
         morning = first if first.start <= rules.morning_cutoff else None
         evening = last if (last is not morning and last.start > rules.evening_cutoff) else None
@@ -223,7 +240,7 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules) -
             for trip in middle:
                 lines[id(trip)] = capacity_line(trip, rate, "Middle trip")
             mode = MODE_FIXED_PAIR
-            note = f"Fixed {fmt_money(fixed)} for first + last trip"
+            note = f"{'Saturday fixed' if saturday else 'Fixed'} {fmt_money(fixed)} for first + last trip"
             if middle:
                 note += f"; {len(middle)} middle trip(s) capacity-wise"
         else:
@@ -244,7 +261,7 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules) -
                     f"Single qualifying fixed trip ({why}): half of {fmt_money(fixed)}",
                 )
                 mode = MODE_HALF_FIXED
-                note = f"Half fixed ({why})"
+                note = f"{sat}Half fixed of {fmt_money(fixed)} ({why})" if sat else f"Half fixed ({why})"
             else:
                 mode = MODE_CAPACITY_DAY
                 note = f"Capacity-wise day ({why})"

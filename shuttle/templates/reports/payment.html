@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, money, status_badge, empty_state %}
+{% from "_macros.html" import icon, money, status_badge, empty_state, vendor_select %}
 {% set range_args = {'from': period.start.isoformat(), 'to': period.end.isoformat()} %}
-{% set args = {'from': period.start.isoformat(), 'to': period.end.isoformat(), 'q': q, 'status': status or ''} %}
+{% set args = {'from': period.start.isoformat(), 'to': period.end.isoformat(), 'q': q, 'status': status or '', 'vendor': vendor or ''} %}
 {% block title %}Payment report{% endblock %}
 {% block heading %}Payment report{% endblock %}
 {% block lede %}Vehicle by day, {{ period.start.strftime('%d %b') }} – {{ period.end.strftime('%d %b %Y') }}. The Excel file has the same figures plus a trip-by-trip audit sheet.{% endblock %}
@@ -16,6 +16,7 @@
     <div class="field"><label for="from">From</label><input class="input input-sm" type="date" id="from" name="from" value="{{ period.start.isoformat() }}"></div>
     <div class="field"><label for="to">To</label><input class="input input-sm" type="date" id="to" name="to" value="{{ period.end.isoformat() }}"></div>
     <div class="field grow"><label for="q">Vehicle number</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="q" name="q" value="{{ q }}" placeholder="e.g. WB19J1839" autocomplete="off"></div></div>
+    {{ vendor_select(vendors, vendor) }}
     <div class="field"><label for="status">Paid as</label>
       <select class="input input-sm" id="status" name="status">
         <option value="">Fixed and capacity</option>

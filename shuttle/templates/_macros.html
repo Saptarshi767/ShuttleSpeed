@@ -34,6 +34,15 @@
 {% else %}<span class="tag tag-none">No trips</span>{% endif %}
 {%- endmacro %}
 
+{# vendor filter dropdown, used on every list that can be narrowed to one vendor #}
+{% macro vendor_select(vendors, current, id="vendor") -%}
+<div class="field"><label for="{{ id }}">Vendor</label>
+  <select class="input input-sm" id="{{ id }}" name="vendor">
+    <option value="">All vendors</option>
+    {% for name in vendors %}<option value="{{ name }}" {{ 'selected' if current and current|lower == name|lower }}>{{ name }}</option>{% endfor %}
+  </select></div>
+{%- endmacro %}
+
 {% macro money(value, decimals=0) -%}
 {% if value is none %}<span class="dash">—</span>{% else %}₹{{ value|inr(decimals) }}{% endif %}
 {%- endmacro %}

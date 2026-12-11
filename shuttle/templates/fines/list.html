@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, money, empty_state %}
+{% from "_macros.html" import icon, money, empty_state, vendor_select %}
 {% set f = form or {} %}
 {% block title %}Fines imposed{% endblock %}
 {% block heading %}Fines imposed{% endblock %}
@@ -10,6 +10,7 @@
   <section class="panel" aria-label="Fines">
     <form class="filters" method="get">
       <div class="field grow"><label for="q">Vehicle</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="q" name="q" value="{{ q }}" placeholder="WB19…" autocomplete="off"></div></div>
+      {{ vendor_select(vendors, vendor, id="fine-vendor") }}
       <div class="field"><label for="show">Show</label>
         <select class="input input-sm" id="show" name="show">
           <option value="outstanding" {{ 'selected' if show == 'outstanding' }}>Waiting to be deducted</option>

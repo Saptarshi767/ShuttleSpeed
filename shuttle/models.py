@@ -173,6 +173,8 @@ class Vehicle(db.Model):
     vendor_phone = db.Column(db.String(20), nullable=True)
     # decides the TDS rate (Payment rules > TDS slab)
     vendor_type = db.Column(db.String(20), nullable=False, default="INDIVIDUAL")
+    # fixed amount on Saturdays; None = the Saturday default. Always kept inside the Saturday slab.
+    saturday_fixed_amount = db.Column(db.Float, nullable=True)
     remark = db.Column(db.Text, nullable=True)
     active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
@@ -192,6 +194,7 @@ class Vehicle(db.Model):
             fixed_amount=self.fixed_amount,
             seat_rate=self.seat_rate,
             capacity=self.capacity,
+            saturday_fixed_amount=self.saturday_fixed_amount,
         )
 
 
@@ -358,7 +361,8 @@ def upgrade_schema() -> None:
     inspector = db.inspect(db.engine)
     added = {
         "vehicles": (("vendor_email", "VARCHAR(255)"), ("vendor_phone", "VARCHAR(20)"),
-                     ("vendor_type", "VARCHAR(20) NOT NULL DEFAULT 'INDIVIDUAL'")),
+                     ("vendor_type", "VARCHAR(20) NOT NULL DEFAULT 'INDIVIDUAL'"),
+                     ("saturday_fixed_amount", "FLOAT")),
         "users": (("must_change_password", "BOOLEAN NOT NULL DEFAULT FALSE"),),
         "payments": (("gross_amount", "FLOAT"), ("fine_amount", "FLOAT NOT NULL DEFAULT 0"),
                      ("vendor_type", "VARCHAR(20)"), ("tds_rate", "FLOAT NOT NULL DEFAULT 0"),
@@ -385,6 +389,10 @@ DEFAULT_SETTINGS = {
     "single_anchor_policy": billing.POLICY_CAPACITY,
     "large_vehicle_threshold": "27",
     "billable_statuses": "COMPLETED",
+    # Saturday slab for fixed vehicles
+    "saturday_fixed_amount": "2000",
+    "saturday_fixed_min": "2000",
+    "saturday_fixed_max": "3000",
     # TDS slab, percent of gross billing, by vendor type
     "tds_individual": "1",
     "tds_partnership": "2",
@@ -459,7 +467,24 @@ def get_rules(settings: dict[str, str] | None = None) -> billing.Rules:
         basis=s["basis"],
         single_anchor_policy=s["single_anchor_policy"],
         large_vehicle_threshold=int(float(s["large_vehicle_threshold"])),
+        saturday_fixed_amount=float(s["saturday_fixed_amount"]),
+        saturday_fixed_min=float(s["saturday_fixed_min"]),
+        saturday_fixed_max=float(s["saturday_fixed_max"]),
     )
+
+
+def vendor_names() -> list[str]:
+    """Distinct vendor names on the Vehicles list, for the vendor filters."""
+    rows = db.session.query(Vehicle.fleet_partner).filter(Vehicle.fleet_partner.isnot(None)).distinct().all()
+    return sorted({r[0].strip() for r in rows if r[0] and r[0].strip()}, key=str.lower)
+
+
+def vendor_vehicles(vendor: str | None) -> set[str] | None:
+    """Vehicle numbers of one vendor (case-insensitive), or None when no vendor is chosen."""
+    vendor = (vendor or "").strip()
+    if not vendor:
+        return None
+    return {v.number for v in Vehicle.query.filter(db.func.lower(db.func.trim(Vehicle.fleet_partner)) == vendor.lower()).all()}
 
 
 def billable_statuses(settings: dict[str, str] | None = None) -> set[str]:

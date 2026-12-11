@@ -127,7 +127,9 @@ def trip_input(trip: Trip) -> billing.TripInput:
 
 
 def build_period(start: date, end: date, vehicle_query: str | None = None,
-                 payment_status: str | None = None) -> Period:
+                 payment_status: str | None = None, vendor: str | None = None) -> Period:
+    from .models import vendor_vehicles
+    only = vendor_vehicles(vendor)  # None = every vendor
     settings = get_settings()
     rules = get_rules(settings)
     statuses = billable_statuses(settings)
@@ -159,10 +161,13 @@ def build_period(start: date, end: date, vehicle_query: str | None = None,
         status = terms.payment_status
         if query and query not in number:
             continue
+        if only is not None and number not in only:
+            continue
         if payment_status and status != payment_status:
             continue
 
-        result = billing.compute_day(terms, [trip_input(t) for t in day_trips], rules)
+        result = billing.compute_day(terms, [trip_input(t) for t in day_trips], rules,
+                                     saturday=day.weekday() == 5)
         line_by_key = {line.key: line for line in result.lines}
         billed = [t for t in day_trips if not t.excluded]
         calc = DayCalc(

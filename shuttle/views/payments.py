@@ -10,7 +10,7 @@ from flask_login import current_user, login_required
 from .. import payments as pay
 from ..extensions import db
 from ..importers import clean_vehicle, to_date
-from ..models import Payment, local_today
+from ..models import Payment, local_today, vendor_names, vendor_vehicles
 from ..reports import resolve_range
 from ..security import admin_required
 
@@ -37,9 +37,14 @@ def _flash_email(payment: Payment) -> None:
 def history():
     q = clean_vehicle(request.args.get("q"))
     show = request.args.get("show", "active")
+    vendor = (request.args.get("vendor") or "").strip()
     query = Payment.query
     if q:
         query = query.filter(Payment.vehicle_number.contains(q))
+    only = vendor_vehicles(vendor)
+    if only is not None:  # the vendor's vehicles now, or the vendor named on the invoice when it was paid
+        query = query.filter(db.or_(Payment.vehicle_number.in_(only or [""]),
+                                    db.func.lower(db.func.trim(Payment.vendor_name)) == vendor.lower()))
     if show == "active":
         query = query.filter(Payment.voided_at.is_(None))
     elif show == "void":
@@ -48,7 +53,8 @@ def history():
     live = [p for p in items if not p.is_void]
     totals = {"net": round(sum(p.amount for p in live), 2), "gross": round(sum(p.gross for p in live), 2),
               "fines": round(sum(p.fine_amount or 0 for p in live), 2), "tds": round(sum(p.tds_amount or 0 for p in live), 2)}
-    return render_template("payments/list.html", payments=items, q=q, show=show, total=totals["net"], totals=totals)
+    return render_template("payments/list.html", payments=items, q=q, show=show, total=totals["net"], totals=totals,
+                           vendor=vendor, vendors=vendor_names())
 
 
 @bp.route("/payments/<int:payment_id>/email-preview")

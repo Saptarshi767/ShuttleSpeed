@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, money, status_badge, empty_state, range_form %}
-{% set range_args = {'from': period.start.isoformat(), 'to': period.end.isoformat()} %}
+{% from "_macros.html" import icon, money, status_badge, empty_state, range_form, vendor_select %}
+{% set range_args = {'from': period.start.isoformat(), 'to': period.end.isoformat(), 'vendor': vendor or None} %}
 {% block title %}Vehicles{% endblock %}
 {% block heading %}Vehicles{% endblock %}
-{% block lede %}{{ counts['FIXED'] }} paid fixed, {{ counts['CAPACITY'] }} paid by capacity. Fixed vehicles get ₹{{ settings.fixed_amount_min|inr }}–₹{{ settings.fixed_amount_max|inr }} a day for two trips (₹{{ settings.default_fixed_amount|inr }} if not set) and ₹{{ settings.middle_trip_rate }} per passenger on the rest. Capacity vehicles get ₹{{ settings.capacity_vehicle_rate }} per passenger on every trip.{% endblock %}
+{% block lede %}{{ counts['FIXED'] }} paid fixed, {{ counts['CAPACITY'] }} paid by capacity. Fixed vehicles get ₹{{ settings.fixed_amount_min|inr }}–₹{{ settings.fixed_amount_max|inr }} a day for two trips (₹{{ settings.default_fixed_amount|inr }} if not set) and ₹{{ settings.middle_trip_rate }} per passenger on the rest; on Saturdays the fixed amount is ₹{{ settings.saturday_fixed_min|inr }}–₹{{ settings.saturday_fixed_max|inr }} (₹{{ settings.saturday_fixed_amount|inr }} if not set). Capacity vehicles get ₹{{ settings.capacity_vehicle_rate }} per passenger on every trip.{% endblock %}
 {% block actions %}
-{{ range_form(period, 'fleet.vehicles', {'q': q, 'status': status}) }}
+{{ range_form(period, 'fleet.vehicles', {'q': q, 'status': status, 'vendor': vendor}) }}
 <a class="btn btn-secondary" href="{{ url_for('trips.uploads') }}#vehicles">Import from Excel</a>
 <a class="btn btn-primary" href="{{ url_for('fleet.vehicle_new') }}">Add a vehicle</a>
 {% endblock %}
@@ -20,6 +20,7 @@
         <a href="{{ url_for('fleet.vehicles', q=q, status='CAPACITY', **range_args) }}" {% if status == 'CAPACITY' %}aria-current="true"{% endif %}>Capacity<small>{{ counts['CAPACITY'] }}</small></a>
       </div>
     </div>
+    {{ vendor_select(vendors, vendor) }}
     {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
     <input type="hidden" name="from" value="{{ period.start.isoformat() }}"><input type="hidden" name="to" value="{{ period.end.isoformat() }}">
     <button class="btn btn-secondary btn-sm" type="submit">Search</button>
@@ -42,8 +43,8 @@
   </form>
 
   {% if not vehicles %}
-    {% if q or status %}
-      {{ empty_state("No vehicles match", "Nothing matches “" ~ q ~ "”" if q else "No vehicles have this payment status yet.", url_for('fleet.vehicles'), "Show all vehicles") }}
+    {% if q or status or vendor %}
+      {{ empty_state("No vehicles match", "Nothing matches “" ~ q ~ "”" if q else ("No vehicles for vendor " ~ vendor if vendor else "No vehicles have this payment status yet."), url_for('fleet.vehicles'), "Show all vehicles") }}
     {% else %}
       {{ empty_state("No vehicles configured", "Import the vehicle sheet (Payment File → Raw File or Sheet2), or add vehicles one at a time. Vehicles also appear when trips are uploaded, with default terms.", url_for('trips.uploads') ~ '#vehicles', "Import vehicles") }}
     {% endif %}
@@ -80,7 +81,7 @@
           <td class="num">{{ v.capacity or '—' }}</td>
           <td>{{ v.route_name or '—' }}</td>
           <td>{{ status_badge(v.payment_status) }}</td>
-          <td class="num">{% if v.payment_status == 'FIXED' %}{{ money(v.fixed_amount if v.fixed_amount is not none else settings.default_fixed_amount|float) }}{% if v.fixed_amount is none %}<span class="sub">default</span>{% endif %}{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="num">{% if v.payment_status == 'FIXED' %}{{ money(v.fixed_amount if v.fixed_amount is not none else settings.default_fixed_amount|float) }}{% if v.fixed_amount is none %}<span class="sub">default</span>{% endif %}<span class="sub">Sat {{ money(v.saturday_fixed_amount if v.saturday_fixed_amount is not none else settings.saturday_fixed_amount|float) }}</span>{% else %}<span class="dash">—</span>{% endif %}</td>
           <td class="num">
             {% if v.seat_rate is not none %}{{ money(v.seat_rate) }}
             {% else %}{{ money((settings.middle_trip_rate if v.payment_status == 'FIXED' else settings.capacity_vehicle_rate)|float) }}<span class="sub">default</span>{% endif %}

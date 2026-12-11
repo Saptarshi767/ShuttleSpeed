@@ -7,7 +7,8 @@ from sqlalchemy import or_
 from .. import billing, payments
 from ..extensions import db
 from ..importers import clean_vehicle, split_route, to_float, to_int
-from ..models import VENDOR_TYPES, Fine, Payment, Route, Trip, Vehicle, get_settings, tds_rate
+from ..models import (VENDOR_TYPES, Fine, Payment, Route, Trip, Vehicle, get_rules, get_settings, tds_rate,
+                      vendor_names, vendor_vehicles)
 from ..reports import build_period, resolve_range
 from ..security import admin_required, normalize_email, normalize_phone
 
@@ -30,8 +31,12 @@ def vehicles():
                                  Vehicle.fleet_partner.ilike(like)))
     if status in billing.PAYMENT_STATUSES:
         query = query.filter(Vehicle.payment_status == status)
+    vendor = (request.args.get("vendor") or "").strip()
+    only = vendor_vehicles(vendor)
+    if only is not None:
+        query = query.filter(Vehicle.number.in_(only or [""]))
     items = query.order_by(Vehicle.number).all()
-    period = build_period(start, end)
+    period = build_period(start, end, vendor=vendor or None)
     stats = {s.number: s for s in period.vehicles}
     balances, balance_total = payments.balances(period)
     fines_waiting = payments.outstanding_fine_totals()
@@ -42,7 +47,8 @@ def vehicles():
     }
     return render_template("vehicles/list.html", vehicles=items, stats=stats, period=period,
                            q=q, status=status, counts=counts, settings=get_settings(),
-                           balances=balances, balance_total=balance_total, fines_waiting=fines_waiting)
+                           balances=balances, balance_total=balance_total, fines_waiting=fines_waiting,
+                           vendor=vendor, vendors=vendor_names())
 
 
 def _vehicle_from_form(vehicle: Vehicle, form) -> list[str]:
@@ -82,9 +88,17 @@ def _vehicle_from_form(vehicle: Vehicle, form) -> list[str]:
     vendor_type = form.get("vendor_type") or "INDIVIDUAL"
     if vendor_type not in VENDOR_TYPES:
         errors.append("Choose the vendor type.")
+    sat_raw = (form.get("saturday_fixed_amount") or "").strip()
+    sat = to_float(sat_raw) if sat_raw else None
+    if sat_raw:
+        rules = get_rules()
+        if sat is None or not rules.saturday_fixed_min <= sat <= rules.saturday_fixed_max:
+            errors.append(f"Saturday fixed amount must be between \u20b9{rules.saturday_fixed_min:,.0f} "
+                          f"and \u20b9{rules.saturday_fixed_max:,.0f}.")
     if errors:
         return errors
     vehicle.vendor_type = vendor_type
+    vehicle.saturday_fixed_amount = sat
     vehicle.vendor_email = email
     vehicle.vendor_phone = phone
     vehicle.number = number

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, money, empty_state %}
+{% from "_macros.html" import icon, money, empty_state, vendor_select %}
 {% block title %}Payments{% endblock %}
 {% block heading %}Payments{% endblock %}
 {% block lede %}Every payout recorded, with its invoice and whether it reached the vendor.{% endblock %}
@@ -7,6 +7,7 @@
 <section class="panel" aria-label="Payments">
   <form class="filters" method="get">
     <div class="field grow"><label for="q">Vehicle</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="q" name="q" value="{{ q }}" placeholder="WB19…" autocomplete="off"></div></div>
+    {{ vendor_select(vendors, vendor) }}
     <div class="field"><label for="show">Show</label>
       <select class="input input-sm" id="show" name="show">
         <option value="active" {{ 'selected' if show == 'active' }}>Payments</option>

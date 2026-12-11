@@ -431,6 +431,7 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
         "phone": table.col("vendor phone", "vendor phone no", "phone", "phone no", "mobile", "mobile no", "contact no"),
         "remark": table.col("remark", "remarks"),
         "vtype": table.col("vendor type", "vendor category", "constitution", "firm type"),
+        "sat": table.col("saturday fixed amount", "saturday amount", "saturday fixed", "saturday"),
     }
     from .security import normalize_email, normalize_phone
     g = Table.get
@@ -444,7 +445,16 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
         result.rows_read += 1
         item = rows.setdefault(number, {"capacity": None, "routes": Counter(), "status": None,
                                         "fixed": None, "rate": None, "partner": None, "remark": None,
-                                        "email": None, "phone": None, "vtype": None})
+                                        "email": None, "phone": None, "vtype": None, "sat": None})
+        if item["sat"] is None:
+            sat = to_float(g(row, c["sat"]))
+            if sat is not None:
+                slab = get_rules()
+                if slab.saturday_fixed_min <= sat <= slab.saturday_fixed_max:
+                    item["sat"] = sat
+                else:
+                    result.note(f"{number}: Saturday amount \u20b9{sat:,.0f} is outside \u20b9{slab.saturday_fixed_min:,.0f}"
+                                f"\u2013\u20b9{slab.saturday_fixed_max:,.0f} and was skipped")
         raw_vtype = to_text(g(row, c["vtype"]))
         if raw_vtype and not item["vtype"]:
             item["vtype"] = parse_vendor_type(raw_vtype)
@@ -507,6 +517,8 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
             vehicle.vendor_phone = item["phone"]
         if item["remark"]:
             vehicle.remark = item["remark"]
+        if item["sat"] is not None:
+            vehicle.saturday_fixed_amount = item["sat"]
         if item["vtype"]:
             vehicle.vendor_type = item["vtype"]
         elif not vehicle.vendor_type:
@@ -540,8 +552,9 @@ TEMPLATES = {
     "revenue": (["Trip ID", "Booking Status", "Seats", "Realised Revenue incl GST"],
                 ["T0001", "COMPLETED", 1, 87]),
     "vehicles": (["Vehicle Number", "Seat Capacity", "Route Name", "Payment Status", "Fixed Amount",
-                  "Per Passenger Rate", "Vendor Name", "Vendor Email", "Vendor Phone", "Vendor Type", "Remark"],
-                 ["WB19J1839", 25, "Kadampukur-Joka", "Fixed", 3500, "", "Royal Travels",
+                  "Saturday Fixed Amount", "Per Passenger Rate", "Vendor Name", "Vendor Email", "Vendor Phone",
+                  "Vendor Type", "Remark"],
+                 ["WB19J1839", 25, "Kadampukur-Joka", "Fixed", 3500, 2500, "", "Royal Travels",
                   "accounts@royaltravels.example", "9800000000", "Proprietorship", ""]),
 }
 

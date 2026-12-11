@@ -8,7 +8,7 @@ from sqlalchemy import func
 from .. import emails
 from ..extensions import db
 from ..importers import clean_vehicle, to_date, to_float
-from ..models import Fine, FineReason, Vehicle, local_today, utcnow
+from ..models import Fine, FineReason, Vehicle, local_today, utcnow, vendor_names, vendor_vehicles
 from ..security import admin_required
 
 bp = Blueprint("fines", __name__)
@@ -73,9 +73,13 @@ def fines():
 
     q = clean_vehicle(request.args.get("q")) or ""
     show = request.args.get("show", "outstanding")
+    vendor = (request.args.get("vendor") or "").strip()
     query = Fine.query
     if q:
         query = query.filter(Fine.vehicle_number.contains(q))
+    only = vendor_vehicles(vendor)
+    if only is not None:
+        query = query.filter(Fine.vehicle_number.in_(only or [""]))
     if show == "outstanding":
         query = query.filter(Fine.payment_id.is_(None), Fine.cancelled_at.is_(None))
     elif show == "deducted":
@@ -86,6 +90,7 @@ def fines():
     outstanding = (db.session.query(func.count(Fine.id), func.coalesce(func.sum(Fine.amount), 0))
                    .filter(Fine.payment_id.is_(None), Fine.cancelled_at.is_(None)).one())
     return render_template("fines/list.html", fines=items, reasons=reasons, q=q, show=show, form=form,
+                           vendor=vendor, vendors=vendor_names(),
                            vehicles=[v.number for v in Vehicle.query.order_by(Vehicle.number).all()],
                            outstanding_count=outstanding[0], outstanding_total=float(outstanding[1] or 0),
                            today=local_today(), prefill=clean_vehicle(request.args.get("vehicle")) or "")

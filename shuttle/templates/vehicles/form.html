@@ -49,6 +49,9 @@
         <div class="field" data-show-fixed><label for="fixed_amount">Fixed amount per day</label>
           <div class="money-input"><span>₹</span><input class="input" id="fixed_amount" name="fixed_amount" inputmode="decimal" value="{{ val('fixed_amount', vehicle.fixed_amount) }}" placeholder="{{ settings.default_fixed_amount }}" aria-describedby="fixed-hint"></div>
           <div class="hint" id="fixed-hint">Usually ₹{{ settings.fixed_amount_min|inr }}–₹{{ settings.fixed_amount_max|inr }}. Leave blank for ₹{{ settings.default_fixed_amount|inr }}.</div></div>
+        <div class="field" data-show-fixed><label for="saturday_fixed_amount">Saturday fixed amount</label>
+          <div class="money-input"><span>₹</span><input class="input" id="saturday_fixed_amount" name="saturday_fixed_amount" inputmode="decimal" value="{{ val('saturday_fixed_amount', vehicle.saturday_fixed_amount) }}" placeholder="{{ settings.saturday_fixed_amount }}" aria-describedby="sat-hint"></div>
+          <div class="hint" id="sat-hint">Only ₹{{ settings.saturday_fixed_min|inr }}–₹{{ settings.saturday_fixed_max|inr }}. Leave blank for ₹{{ settings.saturday_fixed_amount|inr }}.</div></div>
         <div class="field"><label for="seat_rate">Rate per passenger</label>
           <div class="money-input"><span>₹</span><input class="input" id="seat_rate" name="seat_rate" inputmode="decimal" value="{{ val('seat_rate', vehicle.seat_rate) }}" placeholder="Default" aria-describedby="rate-hint"></div>
           <div class="hint" id="rate-hint" data-rate-hint data-fixed-text="For middle trips and trips outside the time windows. Leave blank for ₹{{ settings.middle_trip_rate }}." data-capacity-text="Paid on every trip. Leave blank for ₹{{ settings.capacity_vehicle_rate }}.">Leave blank for the default rate.</div></div>

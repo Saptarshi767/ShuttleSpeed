@@ -25,6 +25,17 @@
           <select class="input" id="single_anchor_policy" name="single_anchor_policy">{% for k, v in billing.POLICY_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if s.single_anchor_policy == k }}>{{ v }}</option>{% endfor %}</select></div>
       </fieldset>
 
+      <fieldset class="fields fieldset-gap" id="saturday">
+        <legend class="section-title">Saturday slab (fixed vehicles)</legend>
+        <div class="field wide"><span class="label" id="sat-range-label">Saturday fixed amount must be between</span>
+          <div class="range-pair" role="group" aria-labelledby="sat-range-label">
+            <div class="money-input"><span>₹</span><input class="input" name="saturday_fixed_min" value="{{ s.saturday_fixed_min }}" inputmode="decimal" aria-label="Saturday slab minimum"></div>
+            <span class="muted">and</span>
+            <div class="money-input"><span>₹</span><input class="input" name="saturday_fixed_max" value="{{ s.saturday_fixed_max }}" inputmode="decimal" aria-label="Saturday slab maximum"></div>
+          </div><div class="hint">On Saturdays the fixed amount for the first + last trip is always inside this range, whatever the vehicle's weekday amount.</div></div>
+        <div class="field"><label for="saturday_fixed_amount">Default Saturday fixed amount</label><div class="money-input"><span>₹</span><input class="input" id="saturday_fixed_amount" name="saturday_fixed_amount" value="{{ s.saturday_fixed_amount }}" inputmode="decimal" aria-describedby="sfa-hint"></div><div class="hint" id="sfa-hint">Used when a vehicle has no Saturday amount of its own.</div></div>
+      </fieldset>
+
       <fieldset class="fields fieldset-gap">
         <legend class="section-title">Capacity and counting</legend>
         <div class="field"><label for="capacity_vehicle_rate">Rate for capacity vehicles</label><div class="money-input"><span>₹</span><input class="input" id="capacity_vehicle_rate" name="capacity_vehicle_rate" value="{{ s.capacity_vehicle_rate }}" inputmode="decimal"></div><div class="hint">Per passenger, every trip.</div></div>
@@ -56,6 +67,7 @@
       <li>A first trip after <b>{{ rules.morning_cutoff.strftime('%H:%M') }}</b> or a last trip up to <b>{{ rules.evening_cutoff.strftime('%H:%M') }}</b> is paid per passenger.</li>
       <li>If the pair fails rule 3: {{ billing.POLICY_LABELS[rules.single_anchor_policy]|lower }}.</li>
       <li>Capacity vehicles are paid {{ money(rules.capacity_vehicle_rate) }} per passenger on every trip.</li>
+      <li>On <b>Saturdays</b> fixed vehicles get {{ money(rules.saturday_fixed_amount) }} for the fixed pair unless they have their own Saturday amount, always between {{ money(rules.saturday_fixed_min) }} and {{ money(rules.saturday_fixed_max) }}. Middle trips are paid per passenger as usual.</li>
     </ol>
     <div class="aside-block" id="mail">
       <h2 class="section-title">Email</h2>
@@ -95,6 +107,7 @@
       <select class="input input-sm" id="sim_status" name="sim_status">{% for k, v in billing.PAYMENT_STATUSES.items() %}<option value="{{ k }}" {{ 'selected' if sim_terms and sim_terms.payment_status == k }}>{{ v }}</option>{% endfor %}</select></div>
     <div class="field"><label for="sim_fixed">Fixed amount</label><div class="money-input"><span>₹</span><input class="input input-sm" id="sim_fixed" name="sim_fixed" value="{{ sim_form.get('sim_fixed', '') }}" placeholder="{{ s.default_fixed_amount }}" inputmode="decimal" style="width: 110px"></div></div>
     <div class="field"><label for="sim_rate">Rate per passenger</label><div class="money-input"><span>₹</span><input class="input input-sm" id="sim_rate" name="sim_rate" value="{{ sim_form.get('sim_rate', '') }}" placeholder="Default" inputmode="decimal" style="width: 110px"></div></div>
+    <div class="field field-end"><label class="check"><input type="checkbox" name="sim_saturday" value="1" {{ 'checked' if sim_form.get('sim_saturday') }}> Price as a Saturday</label></div>
     <div class="field"><label for="sim_capacity">Seats</label><input class="input input-sm" id="sim_capacity" name="sim_capacity" type="number" min="1" inputmode="numeric" value="{{ sim_form.get('sim_capacity', '25') }}" style="width: 90px"></div>
     <button class="btn btn-primary btn-sm" type="submit">Price this day</button>
   </div>

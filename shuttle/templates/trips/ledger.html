@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, money, category_badge, empty_state %}
+{% from "_macros.html" import icon, money, category_badge, empty_state, vendor_select %}
 {% set range_args = {'from': period.start.isoformat(), 'to': period.end.isoformat()} %}
-{% set base_args = {'from': period.start.isoformat(), 'to': period.end.isoformat(), 'vehicle': vehicle_q, 'route': route_q, 'category': category} %}
+{% set base_args = {'from': period.start.isoformat(), 'to': period.end.isoformat(), 'vehicle': vehicle_q, 'route': route_q, 'category': category, 'vendor': vendor} %}
 {% block title %}Trip ledger{% endblock %}
 {% block heading %}Trip ledger{% endblock %}
 {% block lede %}Every trip, the rule that priced it and whether it is paid. Mark a trip "no pay" before its day is paid; paid days are locked so they always match the invoice.{% endblock %}
@@ -17,6 +17,7 @@
     <div class="field"><label for="vehicle">Vehicle</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="vehicle" name="vehicle" value="{{ vehicle_q }}" placeholder="WB19…" autocomplete="off"></div></div>
     <div class="field grow"><label for="route">Route</label><input class="input input-sm" id="route" name="route" list="route-options" value="{{ route_q }}" placeholder="Any route">
       <datalist id="route-options">{% for r in routes %}<option value="{{ r }}">{% endfor %}</datalist></div>
+    {{ vendor_select(vendors, vendor) }}
     <div class="field"><label for="category">Show</label>
       <select class="input input-sm" id="category" name="category">
         <option value="">All trips</option>
@@ -30,8 +31,8 @@
     <span class="muted">Fixed amounts are split half to the morning trip and half to the evening trip.</span>
   </div>
   {% if not rows %}
-    {% if vehicle_q or route_q or category %}
-      {{ empty_state("No trips match these filters", "Clear the vehicle, route or category filter, or widen the dates.", url_for('trips.ledger', **range_args), "Clear filters") }}
+    {% if vehicle_q or route_q or category or vendor %}
+      {{ empty_state("No trips match these filters", "Clear the vehicle, route, vendor or category filter, or widen the dates.", url_for('trips.ledger', **range_args), "Clear filters") }}
     {% else %}
       {{ empty_state("No trips in these dates", "Upload the admin-trips export, or add a trip by hand.", url_for('trips.uploads') ~ '#trips', "Upload trips") }}
     {% endif %}

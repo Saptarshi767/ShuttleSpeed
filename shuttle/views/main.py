@@ -4,7 +4,7 @@ from flask import Blueprint, abort, render_template, request, send_file
 from flask_login import login_required
 
 from .. import billing, payments
-from ..models import Trip, UploadLog, Vehicle
+from ..models import Trip, UploadLog, Vehicle, vendor_names
 from ..reports import build_period, data_bounds, export_workbook, resolve_range
 
 bp = Blueprint("main", __name__)
@@ -37,28 +37,30 @@ def _report_filters():
     status = request.args.get("status") or None
     if status not in billing.PAYMENT_STATUSES:
         status = None
-    return start, end, q, status
+    vendor = (request.args.get("vendor") or "").strip() or None
+    return start, end, q, status, vendor
 
 
 @bp.route("/reports/payment")
 @login_required
 def payment_report():
-    start, end, q, status = _report_filters()
-    period = build_period(start, end, vehicle_query=q, payment_status=status)
+    start, end, q, status, vendor = _report_filters()
+    period = build_period(start, end, vehicle_query=q, payment_status=status, vendor=vendor)
     view = request.args.get("view", "payout")
     if view not in ("payout", "trips", "passengers"):
         view = "payout"
     balances, balance_total = payments.balances(period)
     return render_template("reports/payment.html", period=period, q=q, status=status, view=view,
-                           balances=balances, balance_total=balance_total)
+                           balances=balances, balance_total=balance_total, vendor=vendor, vendors=vendor_names())
 
 
 @bp.route("/reports/payment.xlsx")
 @login_required
 def payment_export():
-    start, end, q, status = _report_filters()
-    period = build_period(start, end, vehicle_query=q, payment_status=status)
-    filename = f"Vehicle Payment {start:%d.%m.%Y} to {end:%d.%m.%Y}.xlsx"
+    start, end, q, status, vendor = _report_filters()
+    period = build_period(start, end, vehicle_query=q, payment_status=status, vendor=vendor)
+    safe_vendor = "".join(ch for ch in (vendor or "") if ch.isalnum() or ch in " -_").strip()
+    filename = f"Vehicle Payment {start:%d.%m.%Y} to {end:%d.%m.%Y}{' - ' + safe_vendor if safe_vendor else ''}.xlsx"
     return send_file(export_workbook(period), as_attachment=True, download_name=filename,
                      mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 

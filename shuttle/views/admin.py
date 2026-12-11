@@ -57,6 +57,19 @@ def _validate_settings(form) -> tuple[dict, list[str]]:
         errors.append("Enter at least one billable trip status (e.g. COMPLETED).")
     else:
         values["billable_statuses"] = statuses
+    for key, label in (("saturday_fixed_amount", "Saturday fixed amount"), ("saturday_fixed_min", "Saturday slab minimum"),
+                       ("saturday_fixed_max", "Saturday slab maximum")):
+        value = to_float(form.get(key))
+        if value is None or value < 0:
+            errors.append(f"{label} must be a positive amount in rupees.")
+        else:
+            values[key] = f"{value:g}"
+    if all(k in values for k in ("saturday_fixed_amount", "saturday_fixed_min", "saturday_fixed_max")):
+        lo, hi, amt = (float(values[k]) for k in ("saturday_fixed_min", "saturday_fixed_max", "saturday_fixed_amount"))
+        if lo > hi:
+            errors.append("Saturday slab minimum cannot be above the maximum.")
+        elif not lo <= amt <= hi:
+            errors.append(f"Saturday fixed amount must be inside the Saturday slab (\u20b9{lo:,.0f} to \u20b9{hi:,.0f}).")
     name = (form.get("company_name") or "").strip()
     values["company_name"] = name[:60] or "ShuttleSpeed"
     for key, label in (("tds_individual", "TDS for individuals"), ("tds_partnership", "TDS for partnerships"),
@@ -99,7 +112,11 @@ def _simulate(form):
         pax = to_int(p_raw) or 0
         trips.append(billing.TripInput(key=i, start=start, passengers=pax, paid_passengers=pax,
                                        seats=terms.capacity))
-    result = billing.compute_day(terms, trips, get_rules()) if trips else None
+    saturday = bool(form.get("sim_saturday"))
+    if saturday:  # the "Fixed amount" box is the vehicle's own Saturday amount in this case
+        terms = billing.VehicleTerms(payment_status=terms.payment_status, seat_rate=terms.seat_rate,
+                                     capacity=terms.capacity, saturday_fixed_amount=terms.fixed_amount)
+    result = billing.compute_day(terms, trips, get_rules(), saturday=saturday) if trips else None
     return terms, rows, result
 
 
