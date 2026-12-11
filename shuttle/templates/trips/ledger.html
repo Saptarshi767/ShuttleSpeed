@@ -55,6 +55,7 @@
           {% set hit = paid.get((trip.vehicle_number, trip.trip_date)) %}
           <td class="num strong amount">{{ money(line.amount, 2) if line else '—' }}
             {% if hit %}<span class="sub"><a class="tag tag-fixed tag-link" href="{{ url_for('payments.detail', payment_id=hit.payment.id) }}">Paid · {{ hit.payment.invoice_no }}</a></span>
+            {% if calc and (hit.amount - calc.total)|abs > 0.005 %}<span class="sub neg" title="The invoice keeps the amount worked out when it was paid. Void and pay again to use today's figures.">Day paid {{ money(hit.amount, 2) }}; today's rules give {{ money(calc.total, 2) }}</span>{% endif %}
             {% elif line and line.amount > 0 %}<span class="sub"><span class="tag tag-capacity">Pending</span></span>{% endif %}</td>
           <td>
             <div class="actions">

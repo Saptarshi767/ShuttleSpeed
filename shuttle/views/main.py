@@ -82,4 +82,5 @@ def vehicle_statement(number: str):
     settlement = payments.settle(balance.pending if balance else 0, fines, vehicle.vendor_type if vehicle else None)
     return render_template("reports/statement.html", period=period, summary=summary,
                            vehicle=vehicle, number=number, balance=balance, fines=fines, s=settlement,
-                           paid={day: hit.payment for (_, day), hit in paid.items()})
+                           paid={day: hit.payment for (_, day), hit in paid.items()},
+                           paid_amounts={day: hit.amount for (_, day), hit in paid.items()})
