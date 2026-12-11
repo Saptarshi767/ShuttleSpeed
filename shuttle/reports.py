@@ -172,7 +172,7 @@ def build_period(start: date, end: date, vehicle_query: str | None = None,
         billed = [t for t in day_trips if not t.excluded]
         calc = DayCalc(
             vehicle=number, day=day, trips=day_trips, result=result,
-            passengers=sum(t.seats_booked or 0 for t in billed),
+            passengers=sum(billing.passenger_count(t.seats_booked, t.paid_passengers, rules.basis) for t in billed),
             revenue=round(sum(t.revenue or 0 for t in billed), 2),
         )
         period.days[(number, day)] = calc
@@ -203,7 +203,7 @@ def build_period(start: date, end: date, vehicle_query: str | None = None,
             line = line_by_key[trip.id]
             bucket = by_route.setdefault(trip.route_name or "Unassigned", Bucket(trip.route_name or "Unassigned"))
             bucket.trips += 1
-            bucket.passengers += trip.seats_booked or 0
+            bucket.passengers += billing.passenger_count(trip.seats_booked, trip.paid_passengers, rules.basis)
             if line.is_fixed:
                 bucket.fixed += line.amount
             else:
@@ -314,8 +314,8 @@ def export_workbook(period: Period) -> io.BytesIO:
 
     # Sheet 2: trip audit
     audit = wb.create_sheet("Trip Audit")
-    head = ["Date", "Vehicle", "Trip ID", "Start", "Route", "Status", "Seat Capacity", "Seats Booked",
-            "Paid Pax", "Billed Units", "Category", "Rate", "Amount", "Revenue", "Rule Applied", "Remark"]
+    head = ["Date", "Vehicle", "Trip ID", "Start", "Route", "Status", "Seat Capacity", "Seats Booked (trip file)",
+            "Actual Passengers (revenue file)", "Billed Units", "Category", "Rate", "Amount", "Revenue", "Rule Applied", "Remark"]
     audit.append(head)
     _style_range(audit, 1, 1, len(head), HEADER_FILL, WHITE_BOLD)
     for (number, day), calc in sorted(period.days.items(), key=lambda kv: (kv[0][1], kv[0][0])):

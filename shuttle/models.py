@@ -416,7 +416,7 @@ DEFAULT_SETTINGS = {
     "capacity_vehicle_rate": "75",
     "morning_cutoff": "10:00",
     "evening_cutoff": "15:30",
-    "basis": billing.BASIS_PASSENGERS,
+    "basis": billing.BASIS_PAID_PASSENGERS,
     "single_anchor_policy": billing.POLICY_CAPACITY,
     "large_vehicle_threshold": "27",
     "billable_statuses": "COMPLETED",
@@ -456,10 +456,17 @@ def tds_rate(vendor_type: str | None, settings: dict[str, str] | None = None) ->
 
 
 def ensure_default_settings() -> None:
-    existing = {s.key for s in Setting.query.all()}
+    existing = {s.key: s for s in Setting.query.all()}
     for key, value in DEFAULT_SETTINGS.items():
         if key not in existing:
             db.session.add(Setting(key=key, value=value))
+    # once: databases set up before Dec 2026 counted the trip file's seats booked; switch them to
+    # the actual passenger count (revenue file / Time Wise Sheet1). A later manual choice is kept.
+    if "basis_actual_migrated" not in existing:
+        basis = existing.get("basis")
+        if basis is not None and basis.value == billing.BASIS_PASSENGERS:
+            basis.value = billing.BASIS_PAID_PASSENGERS
+        db.session.add(Setting(key="basis_actual_migrated", value="1"))
     db.session.commit()
 
 

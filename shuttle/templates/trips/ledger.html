@@ -39,7 +39,7 @@
   {% else %}
   <div class="table-scroll">
     <table class="table table-dense">
-      <thead><tr><th scope="col">Date</th><th scope="col">Start</th><th scope="col">Vehicle</th><th scope="col">Trip and route</th><th scope="col" class="num">Booked</th>{% if period.has_revenue %}<th scope="col" class="num">Revenue</th>{% endif %}<th scope="col">Category</th><th scope="col">Rule applied</th><th scope="col" class="num">Amount</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+      <thead><tr><th scope="col">Date</th><th scope="col">Start</th><th scope="col">Vehicle</th><th scope="col">Trip and route</th><th scope="col" class="num">Passengers</th>{% if period.has_revenue %}<th scope="col" class="num">Revenue</th>{% endif %}<th scope="col">Category</th><th scope="col">Rule applied</th><th scope="col" class="num">Amount</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
       {% for trip, line, calc in rows %}
         <tr class="{{ 'is-excluded' if trip.excluded }}">
@@ -47,7 +47,8 @@
           <td class="strong mono-num">{{ trip.trip_time.strftime('%H:%M') }}</td>
           <td><a class="row-link plate" href="{{ url_for('main.vehicle_statement', number=trip.vehicle_number, **range_args) }}">{{ trip.vehicle_number }}</a>{% if calc %}<span class="sub">{{ calc.result.billable_trips }} trip{{ 's' if calc.result.billable_trips != 1 }} that day</span>{% endif %}</td>
           <td><span class="code">{{ trip.trip_code }}</span><span class="sub">{{ trip.route_name or 'No route' }}</span></td>
-          <td class="num">{{ trip.seats_booked }}{% if trip.seat_capacity %}<span class="muted"> / {{ trip.seat_capacity }}</span>{% endif %}</td>
+          {% set pax = billing.passenger_count(trip.seats_booked, trip.paid_passengers, period.rules.basis) %}
+          <td class="num">{{ pax }}{% if trip.seat_capacity %}<span class="muted"> / {{ trip.seat_capacity }}</span>{% endif %}{% if pax != trip.seats_booked %}<span class="sub" title="Seats booked in the trip file">{{ trip.seats_booked }} booked</span>{% endif %}</td>
           {% if period.has_revenue %}<td class="num">{{ money(trip.revenue) }}</td>{% endif %}
           <td>{{ category_badge(line) }}{% if not line %}<span class="sub">{{ trip.status|capitalize }}</span>{% endif %}</td>
           <td class="muted" style="max-width: 360px">{{ line.reason if line else 'Trip status is not in the billable list' }}{% if trip.remark and not trip.excluded %}<span class="sub">Note: {{ trip.remark }}</span>{% endif %}</td>

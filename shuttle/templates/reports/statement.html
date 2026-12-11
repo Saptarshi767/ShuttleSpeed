@@ -78,7 +78,7 @@
     {{ day_strip(calc.result.lines, period.rules, is_fixed) }}
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th scope="col">Start</th><th scope="col">Trip</th><th scope="col">Route</th><th scope="col" class="num">Booked</th><th scope="col">Category</th><th scope="col">Rule applied</th><th scope="col" class="num">Amount</th></tr></thead>
+        <thead><tr><th scope="col">Start</th><th scope="col">Trip</th><th scope="col">Route</th><th scope="col" class="num">Passengers</th><th scope="col">Category</th><th scope="col">Rule applied</th><th scope="col" class="num">Amount</th></tr></thead>
         <tbody>
         {% for trip in calc.trips|sort(attribute='trip_time') %}
           {% set line = period.lines.get(trip.id) %}
@@ -86,7 +86,8 @@
             <td class="strong mono-num">{{ trip.trip_time.strftime('%H:%M') }}</td>
             <td class="code">{{ trip.trip_code }}</td>
             <td>{{ trip.route_name or '—' }}</td>
-            <td class="num">{{ trip.seats_booked }}{% if trip.seat_capacity %}<span class="muted"> / {{ trip.seat_capacity }}</span>{% endif %}</td>
+            {% set pax = billing.passenger_count(trip.seats_booked, trip.paid_passengers, period.rules.basis) %}
+            <td class="num">{{ pax }}{% if trip.seat_capacity %}<span class="muted"> / {{ trip.seat_capacity }}</span>{% endif %}{% if pax != trip.seats_booked %}<span class="sub" title="Seats booked in the trip file">{{ trip.seats_booked }} booked</span>{% endif %}</td>
             <td>{{ category_badge(line) }}</td>
             <td class="muted">{{ line.reason if line else '' }}</td>
             <td class="num strong amount">{{ money(line.amount, 2) if line else '—' }}</td>

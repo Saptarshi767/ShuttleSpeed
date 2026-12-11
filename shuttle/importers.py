@@ -378,8 +378,74 @@ def import_trips(filename: str, data: bytes) -> ImportResult:
     return result
 
 
+def _pivot_cells(filename: str, data: bytes) -> dict[tuple[str, date, time], tuple[int, float | None]] | None:
+    """Read the "Time Wise Data" Sheet1 pivot: vehicle rows with time rows under them, and a
+    "Sum of Seats" + "Sum of Realised Revenue" column pair per date. Returns
+    {(vehicle, date, time): (seats, revenue)}, or None if no sheet has that layout."""
+    if not (filename or "").lower().endswith((".xlsx", ".xlsm")):
+        return None
+    try:
+        wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+    except Exception:
+        return None
+    try:
+        for ws in wb.worksheets:
+            rows = []
+            for i, row in enumerate(ws.iter_rows(values_only=True)):
+                rows.append(tuple(row))
+                if i == 25 and not any(norm(r[0] if r else None) == "row labels" for r in rows):
+                    break
+            head = next((i for i, r in enumerate(rows) if r and norm(r[0]) == "row labels"), None)
+            if head is None or head == 0:
+                continue
+            labels = [norm(c) for c in rows[head]]
+            dates_row = rows[head - 1]
+            pairs = []  # (seats col, revenue col or None, date)
+            for i, label in enumerate(labels):
+                if label.startswith("sum of seats") and i < len(dates_row):
+                    d = to_date(dates_row[i])
+                    if d is not None:
+                        rev = i + 1 if i + 1 < len(labels) and "revenue" in labels[i + 1] else None
+                        pairs.append((i, rev, d))
+            if not pairs:
+                continue
+            rows.extend(tuple(r) for r in ws.iter_rows(min_row=len(rows) + 1, values_only=True))
+            cells: dict[tuple[str, date, time], tuple[int, float | None]] = {}
+            vehicle = None
+            for r in rows[head + 1:]:
+                label = r[0] if r else None
+                if label in (None, ""):
+                    continue
+                if norm(label) == "grand total":
+                    break
+                t = None if isinstance(label, str) and not re.search(r"\d:\d", label) else to_time(label)
+                if t is None:
+                    vehicle = clean_vehicle(label)
+                    continue
+                if not vehicle:
+                    continue
+                for seats_col, rev_col, d in pairs:
+                    seats = to_int(r[seats_col]) if seats_col < len(r) else None
+                    if seats is None:
+                        continue
+                    rev = to_float(r[rev_col]) if rev_col is not None and rev_col < len(r) else None
+                    cells[(vehicle, d, t)] = (seats, rev)
+            return cells
+    finally:
+        wb.close()
+    return None
+
+
 def import_revenue(filename: str, data: bytes) -> ImportResult:
-    table = read_table(filename, data, [("trip id",), ("seats",), ("realised revenue incl gst", "total revenue incl gst", "payment amount", "revenue")])
+    """Actual passengers and realised revenue per trip, from the admin-revenue booking rows
+    (summed per Trip ID), or from the Time Wise Sheet1 pivot when that is all the file has."""
+    try:
+        table = read_table(filename, data, [("trip id",), ("seats",), ("realised revenue incl gst", "total revenue incl gst", "payment amount", "revenue")])
+    except ImportFileError:
+        cells = _pivot_cells(filename, data)
+        if cells is None:
+            raise
+        return _import_revenue_pivot(cells)
     c_code = table.col("trip id")
     c_seats = table.col("seats")
     c_amount = table.col("realised revenue incl gst", "total revenue incl gst", "payment amount", "revenue")
@@ -413,6 +479,67 @@ def import_revenue(filename: str, data: bytes) -> ImportResult:
         trip.paid_passengers = seats
     if result.unmatched:
         result.note(f"{result.unmatched} trip IDs in the revenue file are not in the trip ledger yet. Upload the trips file first.")
+    _zero_missing({t.trip_date for t in trips.values()}, {t.id for t in trips.values()}, result)
+    db.session.commit()
+    return result
+
+
+def _zero_missing(days: set, seen: set, result: ImportResult) -> None:
+    """Trips on the days the revenue file covers but with no bookings in it had no passengers.
+    Count them as 0 actual passengers (what Sheet1 shows) instead of their seats booked."""
+    if not days:
+        return
+    on_days = Trip.query.filter(Trip.trip_date.in_(sorted(days))).all()
+    zeroed = [t for t in on_days if t.id not in seen and t.paid_passengers != 0]
+    for t in zeroed:
+        t.paid_passengers = 0
+    if zeroed:
+        shown = ", ".join(f"{t.trip_code} ({t.vehicle_number} {t.trip_date:%d %b} {t.trip_time:%H:%M}, "
+                          f"{t.seats_booked} booked)" for t in zeroed[:5])
+        result.note(f"{len(zeroed)} trip{'s' if len(zeroed) != 1 else ''} on these dates had no bookings in the file "
+                    f"and now count 0 actual passengers: {shown}{' ...' if len(zeroed) > 5 else ''}")
+
+
+def _import_revenue_pivot(cells: dict) -> ImportResult:
+    """Match pivot cells to trips by vehicle, date and start time."""
+    result = ImportResult()
+    result.rows_read = len(cells)
+    if not cells:
+        return result
+    days = [k[1] for k in cells]
+    trips = Trip.query.filter(Trip.trip_date >= min(days), Trip.trip_date <= max(days)).all()
+    by_key: dict[tuple, list[Trip]] = defaultdict(list)
+    for trip in trips:
+        by_key[(trip.vehicle_number, trip.trip_date, trip.trip_time.replace(second=0, microsecond=0))].append(trip)
+    shared = 0
+    seen: set[int] = set()
+    for key, (seats, revenue) in cells.items():
+        matches = by_key.get(key)
+        if not matches:
+            result.unmatched += 1
+            continue
+        if len(matches) > 1:  # two trips at the same minute: the pivot cannot tell them apart
+            shared += 1
+            result.skipped += 1
+            seen.update(t.id for t in matches)  # leave them as they are
+            continue
+        trip = matches[0]
+        seen.add(trip.id)
+        if trip.paid_passengers is None:
+            result.inserted += 1
+        else:
+            result.updated += 1
+        trip.paid_passengers = seats
+        if revenue is not None:
+            trip.revenue = round(revenue, 2)
+    if result.unmatched:
+        result.note(f"{result.unmatched} vehicle / date / time cells in the pivot have no matching trip. "
+                    "Upload the trips file first.")
+    if shared:
+        result.note(f"{shared} cells match more than one trip at the same time and were skipped; "
+                    "upload the admin-revenue sheet for those.")
+    result.note("Read the Sheet1 pivot (passengers per vehicle, date and time).")
+    _zero_missing(set(days), seen, result)
     db.session.commit()
     return result
 

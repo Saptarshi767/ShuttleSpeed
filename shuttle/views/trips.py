@@ -119,6 +119,10 @@ def _trip_from_form(trip: Trip, form) -> list[str]:
         errors.append("Enter the start time (HH:MM).")
     if booked is None or booked < 0:
         errors.append("Seats booked must be zero or more.")
+    actual_raw = (form.get("paid_passengers") or "").strip()
+    actual = to_int(actual_raw) if actual_raw else None
+    if actual_raw and (actual is None or actual < 0):
+        errors.append("Actual passengers must be zero or more, or left blank.")
     if capacity is not None and capacity < 1:
         errors.append("Seat capacity must be at least 1.")
     if code:
@@ -137,6 +141,7 @@ def _trip_from_form(trip: Trip, form) -> list[str]:
     trip.vehicle_number = vehicle
     trip.trip_date, trip.trip_time = trip_date, trip_time
     trip.seats_booked = booked
+    trip.paid_passengers = actual
     trip.seat_capacity = capacity
     trip.route_name = (form.get("route_name") or "").strip() or None
     route = Route.query.filter_by(name=trip.route_name).first() if trip.route_name else None
@@ -213,7 +218,7 @@ def trip_delete(trip_id: int):
 
 UPLOAD_KINDS = {
     "trips": ("Trip data", "admin-trips export: Trip ID, Vehicle, Date, Time, Seats Booked ..."),
-    "revenue": ("Revenue / bookings", "admin-revenue export: Trip ID, Seats, Realised Revenue incl GST"),
+    "revenue": ("Actual passengers and revenue", "admin-revenue bookings (Trip ID, Seats, Realised Revenue incl GST) or the Sheet1 pivot (passengers per vehicle, date and time)"),
     "vehicles": ("Vehicle configuration", "Vehicle, Seat Capacity, Route, Vendor Name, Vendor Email, Vendor Phone (Sheet2 / Raw File / template)"),
 }
 

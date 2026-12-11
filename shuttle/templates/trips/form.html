@@ -26,7 +26,8 @@
     </fieldset>
     <fieldset class="fields fieldset-gap">
       <legend class="section-title">Passengers and status</legend>
-      <div class="field"><label for="seats_booked">Seats booked</label><input class="input" id="seats_booked" name="seats_booked" type="number" min="0" inputmode="numeric" value="{{ val('seats_booked', trip.seats_booked) }}" required></div>
+      <div class="field"><label for="seats_booked">Seats booked</label><input class="input" id="seats_booked" name="seats_booked" type="number" min="0" inputmode="numeric" value="{{ val('seats_booked', trip.seats_booked) }}" required><div class="hint">From the trip file.</div></div>
+      <div class="field"><label for="paid_passengers">Actual passengers</label><input class="input" id="paid_passengers" name="paid_passengers" type="number" min="0" inputmode="numeric" value="{{ val('paid_passengers', trip.paid_passengers) }}" placeholder="Same as seats booked" aria-describedby="ap-hint"><div class="hint" id="ap-hint">From the revenue file (Time Wise Sheet1). Used for per-passenger pay. Leave blank to use seats booked.</div></div>
       <div class="field"><label for="seat_capacity">Seat capacity</label><input class="input" id="seat_capacity" name="seat_capacity" type="number" min="1" inputmode="numeric" value="{{ val('seat_capacity', trip.seat_capacity) }}"></div>
       <div class="field"><label for="driver_name">Driver</label><input class="input" id="driver_name" name="driver_name" value="{{ val('driver_name', trip.driver_name) }}" autocomplete="off"></div>
       <div class="field"><label for="status">Trip status</label>

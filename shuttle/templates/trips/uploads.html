@@ -16,11 +16,11 @@
     <li class="step" id="{{ kind }}">
       <span class="step-num" aria-hidden="true">{{ loop.index }}</span>
       <div>
-        <h2>{{ title }}{% if kind == 'revenue' %} <span class="optional">optional</span>{% endif %}</h2>
+        <h2>{{ title }}</h2>
         <p>{{ hint }}</p>
         {% if kind in where %}<p class="where">Workbook: {{ where[kind][0] }} → sheet {{ where[kind][1] }}. The right sheet is found automatically.</p>{% endif %}
         {% if kind == 'vehicles' %}<p class="where">Do this first so new vehicles get the right capacity and payment status.</p>{% endif %}
-        {% if kind == 'revenue' %}<p class="where">Needed only for margin figures and the paid-passenger basis.</p>{% endif %}
+        {% if kind == 'revenue' %}<p class="where">Upload it after the trips: per-passenger pay uses these actual passenger counts (the same as Sheet1). Until then a trip is counted at its seats booked.</p>{% endif %}
       </div>
       <form class="step-upload" method="post" enctype="multipart/form-data" data-busy="Reading file…">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">

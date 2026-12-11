@@ -27,12 +27,13 @@ FIXED = "FIXED"
 CAPACITY = "CAPACITY"
 PAYMENT_STATUSES = {FIXED: "Fixed", CAPACITY: "Capacity"}
 
-BASIS_PASSENGERS = "PASSENGERS"      # seats booked on the trip
-BASIS_PAID_PASSENGERS = "PAID"       # passengers in the revenue file (falls back to seats booked)
+BASIS_PASSENGERS = "PASSENGERS"      # "Seats Booked" column of the trip file
+BASIS_PAID_PASSENGERS = "PAID"       # actual passengers: bookings in the revenue file (Time Wise Sheet1);
+                                     # falls back to seats booked for a trip with no revenue rows
 BASIS_SEATS = "SEATS"                # seat capacity of the vehicle
 BASIS_LABELS = {
+    BASIS_PAID_PASSENGERS: "Actual passengers (revenue file / Time Wise Sheet1)",
     BASIS_PASSENGERS: "Seats booked (trip file)",
-    BASIS_PAID_PASSENGERS: "Paid passengers (revenue file)",
     BASIS_SEATS: "Seat capacity of vehicle",
 }
 
@@ -75,7 +76,7 @@ class Rules:
     capacity_vehicle_rate: float = 75.0
     morning_cutoff: time = time(10, 0)
     evening_cutoff: time = time(15, 30)
-    basis: str = BASIS_PASSENGERS
+    basis: str = BASIS_PAID_PASSENGERS
     single_anchor_policy: str = POLICY_CAPACITY
     large_vehicle_threshold: int = 27
     # Saturday slab: fixed vehicles get this fixed amount on Saturdays, kept within min..max
@@ -164,6 +165,14 @@ def default_status_for_capacity(capacity: int | None, rules: Rules) -> str:
     if capacity and capacity > rules.large_vehicle_threshold:
         return CAPACITY
     return FIXED
+
+
+def passenger_count(seats_booked: int | None, actual: int | None, basis: str) -> int:
+    """Passengers shown and counted for a trip: the actual (revenue file) count unless the
+    rules say to use the trip file's seats booked. Falls back to seats booked when unknown."""
+    if basis != BASIS_PASSENGERS and actual is not None:
+        return int(actual)
+    return int(seats_booked or 0)
 
 
 def _units(trip: TripInput, terms: VehicleTerms, rules: Rules) -> int:
