@@ -72,7 +72,7 @@
         <div class="field wide"><label for="note">Note on the invoice</label><textarea class="input" id="note" name="note" maxlength="1000" placeholder="Optional"></textarea></div>
         <div class="field wide">
           <label class="check"><input type="checkbox" name="send_email" value="1" {{ 'checked' if has_email else 'disabled' }}> Email the billing email and invoice PDF to the vendor</label>
-          {% if has_email and not mail.ready %}<div class="hint">Email is not set up yet, so the message is saved in the outbox folder instead of being sent.{% if current_user.is_admin %} <a href="{{ url_for('admin.settings') }}#mail">Set up email</a>{% endif %}</div>{% endif %}
+          {% if has_email and not mail.ready %}<div class="hint">Email is not set up yet, so the message is saved in the outbox folder instead of being sent.{% if current_user.can('payment_rules') %} <a href="{{ url_for('admin.settings') }}#mail">Set up email</a>{% endif %}</div>{% endif %}
         </div>
       </div>
     </div>

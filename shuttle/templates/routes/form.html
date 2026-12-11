@@ -25,14 +25,14 @@
     </div>
   </div>
   <div class="panel-foot">
-    {% if not is_new and current_user.is_admin %}
+    {% if not is_new and current_user.can('delete_routes') %}
     <button class="btn btn-danger start" type="submit" form="delete-route">Delete route</button>
     {% endif %}
     <a class="btn btn-quiet" href="{{ url_for('fleet.routes') }}">Cancel</a>
     <button class="btn btn-primary" type="submit">{{ 'Add route' if is_new else 'Save changes' }}</button>
   </div>
 </form>
-{% if not is_new and current_user.is_admin %}
+{% if not is_new and current_user.can('delete_routes') %}
 <form id="delete-route" method="post" action="{{ url_for('fleet.route_delete', route_id=route.id) }}" data-confirm="Delete route {{ route.name }}? Trips keep their route name.">
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
 </form>

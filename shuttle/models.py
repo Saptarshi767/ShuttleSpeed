@@ -50,8 +50,6 @@ class User(UserMixin, db.Model):
     # set for a starting password; the user must choose a new one after signing in
     must_change_password = db.Column(db.Boolean, nullable=False, default=False)
 
-    ROLES = {"admin": "Administrator", "staff": "Accounts staff"}
-
     @property
     def is_active(self) -> bool:  # used by Flask-Login
         return bool(self.active)
@@ -59,6 +57,16 @@ class User(UserMixin, db.Model):
     @property
     def is_admin(self) -> bool:
         return self.role == "admin"
+
+    @property
+    def role_name(self) -> str:
+        role = Role.query.filter_by(key=self.role).first()
+        return role.name if role else (self.role or "No role")
+
+    def can(self, permission: str) -> bool:
+        """True if this user's role includes `permission` (see rbac.PERMISSIONS)."""
+        from .rbac import user_permissions
+        return permission in user_permissions(self)
 
     @property
     def initials(self) -> str:
@@ -75,6 +83,29 @@ class User(UserMixin, db.Model):
         # Session id includes a fragment of the password hash so that changing the
         # password signs out every other session / remember-me cookie.
         return f"{self.id}:{self.password_hash[-16:]}"
+
+
+class Role(db.Model):
+    """A set of permissions (rbac.PERMISSIONS keys, comma separated). User.role holds Role.key.
+    The built-in "admin" role always has every permission; its stored list is ignored."""
+    __tablename__ = "roles"
+
+    id = db.Column(db.Integer, primary_key=True)
+    key = db.Column(db.String(30), unique=True, nullable=False, index=True)
+    name = db.Column(db.String(60), unique=True, nullable=False)
+    permissions = db.Column(db.Text, nullable=False, default="")
+    builtin = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+
+
+def ensure_default_roles() -> None:
+    from .rbac import PERMISSION_KEYS, STAFF_DEFAULT
+    have = {r.key for r in Role.query.all()}
+    if "admin" not in have:
+        db.session.add(Role(key="admin", name="Administrator", permissions=",".join(PERMISSION_KEYS), builtin=True))
+    if "staff" not in have:
+        db.session.add(Role(key="staff", name="Accounts staff", permissions=",".join(STAFF_DEFAULT), builtin=True))
+    db.session.commit()
 
 
 @login_manager.user_loader

@@ -8,7 +8,8 @@ from flask_login import current_user
 from .. import billing, payments
 from ..extensions import db
 from ..importers import to_float, to_int, to_time
-from ..models import User, get_rules, get_settings, set_settings
+from .. import rbac
+from ..models import Role, User, get_rules, get_settings, set_settings
 from ..security import admin_required, normalize_email
 from .auth import validate_user_form
 
@@ -148,10 +149,21 @@ def settings():
 # --------------------------------------------------------------------------- users
 
 
+def _role_choices() -> list[Role]:
+    return Role.query.order_by(Role.key != "admin", Role.builtin.desc(), Role.name).all()
+
+
 @bp.route("/users")
 @admin_required
 def users():
-    return render_template("users/list.html", users=User.query.order_by(User.name).all())
+    return render_template("users/list.html", users=User.query.order_by(User.name).all(),
+                           role_names={r.key: r.name for r in Role.query.all()})
+
+
+@bp.route("/users/roles", methods=["GET", "POST"])
+@admin_required
+def roles():
+    return rbac.roles_page(Role, User, db)
 
 
 @bp.route("/users/new", methods=["GET", "POST"])
@@ -160,7 +172,7 @@ def user_new():
     if request.method == "POST":
         data, errors = validate_user_form(request.form)
         role = request.form.get("role", "staff")
-        if role not in User.ROLES:
+        if not Role.query.filter_by(key=role).first():
             errors.append("Choose a role.")
         if not errors:
             user = User(name=data["name"], email=data["email"], phone=data["phone"], role=role, active=True)
@@ -171,7 +183,7 @@ def user_new():
             return redirect(url_for("admin.users"))
         for e in errors:
             flash(e, "error")
-    return render_template("users/form.html", user=None, form=request.form)
+    return render_template("users/form.html", user=None, form=request.form, roles=_role_choices())
 
 
 @bp.route("/users/<int:user_id>/edit", methods=["GET", "POST"])
@@ -182,7 +194,7 @@ def user_edit(user_id: int):
         data, errors = validate_user_form(request.form, user=user, require_password=False)
         role = request.form.get("role", user.role)
         active = bool(request.form.get("active"))
-        if role not in User.ROLES:
+        if not Role.query.filter_by(key=role).first():
             errors.append("Choose a role.")
         if user.id == current_user.id and (role != "admin" or not active):
             errors.append("You cannot remove your own administrator access or disable yourself.")
@@ -200,4 +212,4 @@ def user_edit(user_id: int):
             return redirect(url_for("admin.users"))
         for e in errors:
             flash(e, "error")
-    return render_template("users/form.html", user=user, form=request.form)
+    return render_template("users/form.html", user=user, form=request.form, roles=_role_choices())

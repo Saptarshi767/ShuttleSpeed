@@ -22,31 +22,37 @@
 {%- endmacro %}
 <div class="shell">
   <aside class="nav" id="nav" aria-label="Main navigation">
-    <a class="wordmark wordmark-logo" href="{{ url_for('main.dashboard') }}">
+    <a class="wordmark wordmark-logo" href="{{ home_url() }}">
       <img src="{{ url_for('static', filename='img/logo-name.png') }}" width="168" height="28" alt="{{ brand }}">
       <span class="wordmark-sub">Vehicle accounts</span>
     </a>
+    {# each tab is shown only if the user's role includes its permission (rbac.py) #}
+    {% set cu = current_user %}
     <nav class="nav-links">
+      {% if cu.can('view_dashboard') or cu.can('view_report') or cu.can('view_trips') or cu.can('view_payments') or cu.can('view_fines') %}
       <div class="nav-group">
         <div class="nav-group-label">Settlement</div>
-        {{ nav_link(ep == 'main.dashboard', url_for('main.dashboard'), 'This period') }}
-        {{ nav_link(ep in ('main.payment_report', 'main.vehicle_statement'), url_for('main.payment_report'), 'Payment report') }}
-        {{ nav_link(ep.startswith('trips.') and not ep.startswith('trips.upload'), url_for('trips.ledger'), 'Trip ledger') }}
-        {{ nav_link(ep.startswith('payments.'), url_for('payments.history'), 'Payments') }}
-        {{ nav_link(ep in ('fines.fines',), url_for('fines.fines'), 'Fines imposed') }}
+        {% if cu.can('view_dashboard') %}{{ nav_link(ep == 'main.dashboard', url_for('main.dashboard'), 'This period') }}{% endif %}
+        {% if cu.can('view_report') %}{{ nav_link(ep in ('main.payment_report', 'main.vehicle_statement'), url_for('main.payment_report'), 'Payment report') }}{% endif %}
+        {% if cu.can('view_trips') %}{{ nav_link(ep.startswith('trips.') and not ep.startswith('trips.upload'), url_for('trips.ledger'), 'Trip ledger') }}{% endif %}
+        {% if cu.can('view_payments') %}{{ nav_link(ep.startswith('payments.'), url_for('payments.history'), 'Payments') }}{% endif %}
+        {% if cu.can('view_fines') %}{{ nav_link(ep in ('fines.fines',), url_for('fines.fines'), 'Fines imposed') }}{% endif %}
       </div>
+      {% endif %}
+      {% if cu.can('upload_files') or cu.can('view_vehicles') or cu.can('view_routes') %}
       <div class="nav-group">
         <div class="nav-group-label">Data</div>
-        {{ nav_link(ep.startswith('trips.upload'), url_for('trips.uploads'), 'Upload files') }}
-        {{ nav_link(ep.startswith('fleet.vehicle'), url_for('fleet.vehicles'), 'Vehicles') }}
-        {{ nav_link(ep.startswith('fleet.route'), url_for('fleet.routes'), 'Routes') }}
+        {% if cu.can('upload_files') %}{{ nav_link(ep.startswith('trips.upload'), url_for('trips.uploads'), 'Upload files') }}{% endif %}
+        {% if cu.can('view_vehicles') %}{{ nav_link(ep.startswith('fleet.vehicle'), url_for('fleet.vehicles'), 'Vehicles') }}{% endif %}
+        {% if cu.can('view_routes') %}{{ nav_link(ep.startswith('fleet.route'), url_for('fleet.routes'), 'Routes') }}{% endif %}
       </div>
-      {% if current_user.is_admin %}
+      {% endif %}
+      {% if cu.can('payment_rules') or cu.can('fine_reasons') or cu.is_admin %}
       <div class="nav-group">
         <div class="nav-group-label">Administration</div>
-        {{ nav_link(ep == 'admin.settings', url_for('admin.settings'), 'Payment rules') }}
-        {{ nav_link(ep == 'fines.reasons', url_for('fines.reasons'), 'Fine reasons') }}
-        {{ nav_link(ep.startswith('admin.user'), url_for('admin.users'), 'Users and access') }}
+        {% if cu.can('payment_rules') %}{{ nav_link(ep == 'admin.settings', url_for('admin.settings'), 'Payment rules') }}{% endif %}
+        {% if cu.can('fine_reasons') %}{{ nav_link(ep == 'fines.reasons', url_for('fines.reasons'), 'Fine reasons') }}{% endif %}
+        {% if cu.is_admin %}{{ nav_link(ep.startswith('admin.user') or ep == 'admin.roles', url_for('admin.users'), 'Users and access') }}{% endif %}
       </div>
       {% endif %}
     </nav>
@@ -54,7 +60,7 @@
       <span class="initials" aria-hidden="true">{{ current_user.initials }}</span>
       <div class="who">
         <a href="{{ url_for('auth.account') }}" {% if ep == 'auth.account' %}aria-current="page"{% endif %}>{{ current_user.name }}</a>
-        <span>{{ current_user.ROLES.get(current_user.role, current_user.role) }}</span>
+        <span>{{ current_user.role_name }}</span>
       </div>
       <form method="post" action="{{ url_for('auth.logout') }}">
         <input type="hidden" name="_csrf" value="{{ csrf_token() }}">

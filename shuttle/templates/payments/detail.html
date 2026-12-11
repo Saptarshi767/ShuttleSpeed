@@ -8,7 +8,7 @@
 <a class="btn btn-secondary" href="{{ url_for('payments.invoice', payment_id=p.id) }}" target="_blank" rel="noopener">View invoice PDF</a>
 <a class="btn btn-secondary" href="{{ url_for('payments.invoice', payment_id=p.id, download=1) }}">Download</a>
 <a class="btn btn-secondary" href="{{ url_for('payments.email_preview', payment_id=p.id) }}" target="_blank" rel="noopener">Preview email</a>
-{% if not p.is_void %}
+{% if not p.is_void and current_user.can('make_payments') %}
 <form method="post" action="{{ url_for('payments.email', payment_id=p.id) }}" data-busy="Sending…">
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
   <button class="btn btn-primary" type="submit">{{ 'Email invoice again' if p.email_status == 'sent' else 'Email invoice' }}</button>
@@ -80,7 +80,7 @@
 </section>
 {% endif %}
 
-{% if current_user.is_admin and not p.is_void %}
+{% if current_user.can('void_payments') and not p.is_void %}
 <section class="section" aria-labelledby="void-h">
   <h2 class="section-title" id="void-h">Void this payment</h2>
   <form class="void-form" method="post" action="{{ url_for('payments.void', payment_id=p.id) }}" data-confirm="Void {{ p.invoice_no }}? Its days become pending again. Money already sent is not reversed.">

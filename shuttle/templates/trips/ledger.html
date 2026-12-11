@@ -6,8 +6,8 @@
 {% block heading %}Trip ledger{% endblock %}
 {% block lede %}Every trip, the rule that priced it and whether it is paid. Mark a trip "no pay" before its day is paid; paid days are locked so they always match the invoice.{% endblock %}
 {% block actions %}
-<a class="btn btn-secondary" href="{{ url_for('trips.uploads') }}#trips">Upload trips</a>
-<a class="btn btn-primary" href="{{ url_for('trips.trip_new') }}">Add a trip</a>
+{% if current_user.can('upload_files') %}<a class="btn btn-secondary" href="{{ url_for('trips.uploads') }}#trips">Upload trips</a>{% endif %}
+{% if current_user.can('edit_trips') %}<a class="btn btn-primary" href="{{ url_for('trips.trip_new') }}">Add a trip</a>{% endif %}
 {% endblock %}
 {% block content %}
 <section class="panel" aria-label="Trips">
@@ -59,6 +59,8 @@
             <div class="actions">
               {% if hit %}
               <span class="locked-note" title="Paid on {{ hit.payment.invoice_no }}. An administrator can void the payment to change these trips.">Locked</span>
+              <a class="btn btn-quiet btn-sm" href="{{ url_for('trips.trip_edit', trip_id=trip.id) }}" aria-label="View trip {{ trip.trip_code }}">View</a>
+              {% elif not current_user.can('edit_trips') %}
               <a class="btn btn-quiet btn-sm" href="{{ url_for('trips.trip_edit', trip_id=trip.id) }}" aria-label="View trip {{ trip.trip_code }}">View</a>
               {% else %}
               <details class="pop">

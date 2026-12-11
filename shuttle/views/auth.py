@@ -116,7 +116,8 @@ def _start_session(user: User, remember: bool):
     db.session.commit()
     if user.must_change_password:
         return redirect(url_for("auth.change_password"))
-    return redirect(safe_next(request.args.get("next"), url_for("main.dashboard")))
+    from ..rbac import home_url
+    return redirect(safe_next(request.args.get("next"), home_url(user)))
 
 
 def _user_by_email(raw: str | None) -> User | None:

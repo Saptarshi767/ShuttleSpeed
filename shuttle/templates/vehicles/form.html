@@ -77,7 +77,7 @@
       <p>{{ trip_count|inr }} trip{{ 's' if trip_count != 1 }} on file for this vehicle.</p>
       <a class="btn btn-secondary btn-sm" href="{{ url_for('main.vehicle_statement', number=vehicle.number) }}">View statement and pay</a>
     </div>
-    {% if current_user.is_admin %}
+    {% if current_user.can('delete_vehicles') %}
     <form class="aside-block" method="post" action="{{ url_for('fleet.vehicle_delete', vehicle_id=vehicle.id) }}" data-confirm="Remove {{ vehicle.number }} from configuration? Its trips are kept and priced with default rules.">
       <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
       <p class="muted">Removing the vehicle keeps its trips. They are then priced with default terms.</p>

@@ -1,0 +1,105 @@
+{% extends "base.html" %}
+{% block title %}Roles and permissions{% endblock %}
+{% block heading %}Roles and permissions{% endblock %}
+{% block lede %}Tick what each role can see and do. A tab a role cannot see is hidden from its menu and blocked if typed in. Only Administrators manage users and roles.{% endblock %}
+{% block actions %}<a class="btn btn-quiet" href="{{ url_for('admin.users') }}">Back to users</a>{% endblock %}
+{% block content %}
+<form method="post" class="panel" id="perm-form" aria-label="Permissions by role">
+  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+  <input type="hidden" name="action" value="save">
+  <div class="table-scroll">
+    <table class="table perm-matrix">
+      <thead>
+        <tr>
+          <th scope="col">Tab or action</th>
+          {% for r in roles %}
+          <th scope="col" class="perm-col">{{ r.name }}<span class="sub">{{ counts.get(r.key, 0) }} user{{ 's' if counts.get(r.key, 0) != 1 }}</span>
+            {% if r.key != 'admin' %}<button class="btn btn-quiet btn-sm perm-all" type="button" data-perm-all="{{ r.id }}">All / none</button>{% endif %}</th>
+          {% endfor %}
+        </tr>
+      </thead>
+      {% for group, items in groups.items() %}
+      <tbody>
+        <tr class="perm-group"><th scope="rowgroup" colspan="{{ roles|length + 1 }}">{{ group }}</th></tr>
+        {% for key, label, desc in items %}
+        <tr>
+          <th scope="row"><span class="strong">{{ label }}</span><span class="sub">{{ desc }}</span></th>
+          {% for r in roles %}
+          <td class="perm-col">
+            <input type="checkbox" name="p-{{ r.id }}-{{ key }}" value="1" data-role="{{ r.id }}"
+                   {{ 'checked' if key in role_perms[r.id] }} {{ 'disabled' if r.key == 'admin' }}
+                   aria-label="{{ r.name }}: {{ label }}">
+          </td>
+          {% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+      {% endfor %}
+      <tbody>
+        <tr class="perm-group"><th scope="rowgroup" colspan="{{ roles|length + 1 }}">Administration</th></tr>
+        <tr>
+          <th scope="row"><span class="strong">Users and access</span><span class="sub">Add users, change roles and these permissions</span></th>
+          {% for r in roles %}<td class="perm-col">{% if r.key == 'admin' %}<input type="checkbox" checked disabled aria-label="Administrator: users and access">{% else %}<span class="muted" title="Only Administrators">—</span>{% endif %}</td>{% endfor %}
+        </tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="panel-foot"><span class="start muted">The Administrator role always has everything.</span><button class="btn btn-primary" type="submit">Save permissions</button></div>
+</form>
+
+<div class="split split-even" style="margin-top: 24px">
+  <section class="panel" aria-labelledby="manage-h">
+    <div class="panel-head"><h2 id="manage-h">Roles</h2></div>
+    <div class="table-wrap">
+      <table class="table">
+        <tbody>
+        {% for r in roles %}
+          <tr>
+            <td>
+              {% if r.key == 'admin' %}<span class="strong">{{ r.name }}</span> <span class="tag tag-plain">Built in</span>
+              {% else %}
+              <form class="reason-row" method="post">
+                <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="rename"><input type="hidden" name="id" value="{{ r.id }}">
+                <label class="sr-only" for="rn-{{ r.id }}">Role name</label>
+                <input class="input input-sm" id="rn-{{ r.id }}" name="name" value="{{ r.name }}" maxlength="60" required>
+                <button class="btn btn-secondary btn-sm" type="submit">Rename</button>
+              </form>
+              {% endif %}
+            </td>
+            <td class="num">{{ counts.get(r.key, 0) }} user{{ 's' if counts.get(r.key, 0) != 1 }}</td>
+            <td>
+              {% if r.builtin %}{% if r.key != 'admin' %}<span class="tag tag-plain">Built in</span>{% endif %}
+              {% else %}
+              <form method="post" data-confirm="Delete the role {{ r.name }}?">
+                <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="delete"><input type="hidden" name="id" value="{{ r.id }}">
+                <button class="btn btn-danger btn-sm" type="submit" {{ 'disabled title="Move its users to another role first"'|safe if counts.get(r.key, 0) }}>Delete</button>
+              </form>
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <form method="post" class="panel" novalidate aria-labelledby="add-role-h">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="action" value="add">
+    <div class="panel-head"><h2 id="add-role-h">Add a role</h2></div>
+    <div class="panel-body">
+      <div class="fields">
+        <div class="field wide"><label for="role-name">Name</label><input class="input" id="role-name" name="name" maxlength="60" required placeholder="e.g. Viewer, Supervisor, Fines desk"></div>
+        <div class="field wide"><label for="copy_from">Start with the permissions of</label>
+          <select class="input" id="copy_from" name="copy_from">
+            <option value="">Nothing (tick them after adding)</option>
+            {% for r in roles %}<option value="{{ r.key }}">{{ r.name }}</option>{% endfor %}
+          </select></div>
+      </div>
+    </div>
+    <div class="panel-foot"><button class="btn btn-primary" type="submit">Add role</button></div>
+  </form>
+</div>
+{% endblock %}

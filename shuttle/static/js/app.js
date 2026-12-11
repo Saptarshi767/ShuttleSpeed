@@ -209,6 +209,24 @@
   if (all) all.addEventListener("change", function () { boxes.forEach(function (b) { b.checked = all.checked; }); refresh(); });
   boxes.forEach(function (b) { b.addEventListener("change", refresh); });
   if (boxes.length) refresh();
+  // roles page: tick or clear a whole role column
+  document.querySelectorAll("[data-perm-all]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var id = btn.getAttribute("data-perm-all");
+      var cells = document.querySelectorAll('input[data-role="' + id + '"]:not([disabled])');
+      var anyOff = Array.prototype.some.call(cells, function (c) { return !c.checked; });
+      cells.forEach(function (c) { c.checked = anyOff; });
+    });
+  });
+
+  // "Delete selected": confirm with the count (the button posts the same form to another address)
+  document.querySelectorAll("button[data-confirm-count]").forEach(function (btn) {
+    btn.addEventListener("click", function (e) {
+      var n = 0;
+      boxes.forEach(function (b) { if (b.checked) n++; });
+      if (!n || !window.confirm(btn.getAttribute("data-confirm-count").replace("{n}", n))) e.preventDefault();
+    });
+  });
 
   // ---- vehicle form: show the fixed amount only for fixed vehicles ----
   var statusRadios = document.querySelectorAll("input[name=payment_status]");

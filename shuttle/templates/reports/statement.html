@@ -7,9 +7,9 @@
 {% block actions %}
 {{ range_form(period) }}
 <button class="btn btn-secondary" type="button" data-print>Print</button>
-{% if vehicle %}<a class="btn btn-secondary" href="{{ url_for('fleet.vehicle_edit', vehicle_id=vehicle.id) }}">Change terms</a>
-<a class="btn btn-secondary" href="{{ url_for('fines.fines', vehicle=number) }}">Impose fine</a>{% endif %}
-{% if balance and balance.pending %}<a class="btn btn-primary" href="{{ url_for('payments.new', vehicle=number, **{'from': period.start.isoformat(), 'to': period.end.isoformat()}) }}">Pay {{ money(balance.pending) }}</a>{% endif %}
+{% if vehicle and current_user.can('edit_vehicles') %}<a class="btn btn-secondary" href="{{ url_for('fleet.vehicle_edit', vehicle_id=vehicle.id) }}">Change terms</a>{% endif %}
+{% if vehicle and current_user.can('impose_fines') %}<a class="btn btn-secondary" href="{{ url_for('fines.fines', vehicle=number) }}">Impose fine</a>{% endif %}
+{% if balance and balance.pending and current_user.can('make_payments') %}<a class="btn btn-primary" href="{{ url_for('payments.new', vehicle=number, **{'from': period.start.isoformat(), 'to': period.end.isoformat()}) }}">Pay {{ money(balance.pending) }}</a>{% endif %}
 {% endblock %}
 {% block content %}
 <section class="panel" aria-label="Vehicle terms and totals">

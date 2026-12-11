@@ -515,6 +515,16 @@ a.tag-link:hover { text-decoration: underline; }
 .void-row { display: flex; gap: var(--s2); }
 .void-row .input { flex: 1; min-width: 0; }
 
+/* roles and permissions matrix */
+.perm-matrix th[scope="row"] { font-weight: 500; min-width: 260px; }
+.perm-matrix .perm-col { text-align: center; min-width: 120px; vertical-align: middle; }
+.perm-matrix thead .perm-col { vertical-align: bottom; }
+.perm-matrix .perm-col input { width: 18px; height: 18px; accent-color: var(--brand); }
+.perm-matrix .perm-group th { background: var(--sheet-alt); font-size: var(--text-xs); font-weight: 700; color: var(--brand); text-transform: uppercase; letter-spacing: .04em; padding-top: 8px; padding-bottom: 8px; }
+.perm-all { margin-top: 4px; font-size: 12px; min-height: 24px; }
+.bulk .bulk-delete { margin-left: auto; }
+.page-actions .btn + .btn { margin-left: 0; }
+
 /* fines and deductions */
 .reason-row { display: flex; gap: var(--s2); align-items: center; }
 .reason-row > .input { flex: 1; min-width: 0; }

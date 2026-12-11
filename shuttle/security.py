@@ -44,13 +44,18 @@ def init_app(app) -> None:
 
 
 def admin_required(view):
+    """Signed in, and allowed by the role (rbac). Pages with no permission of their own
+    (users and roles) are for administrators only."""
     @wraps(view)
     def wrapper(*args, **kwargs):
+        from . import rbac
         if not current_user.is_authenticated:
             return redirect(url_for("auth.login", next=request.full_path))
-        if not current_user.is_admin:
-            flash("Only administrators can open that page.", "error")
-            return redirect(url_for("main.dashboard"))
+        ep = request.endpoint
+        ok = rbac.allowed(ep, request.method) if (ep in rbac.ENDPOINTS or ep in rbac.ADMIN_ONLY) else current_user.is_admin
+        if not ok:
+            flash("Your role does not allow that.", "error")
+            return redirect(rbac.home_url())
         return view(*args, **kwargs)
     return wrapper
 

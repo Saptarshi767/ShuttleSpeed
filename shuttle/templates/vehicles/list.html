@@ -6,8 +6,8 @@
 {% block lede %}{{ counts['FIXED'] }} paid fixed, {{ counts['CAPACITY'] }} paid by capacity. Fixed vehicles get ₹{{ settings.fixed_amount_min|inr }}–₹{{ settings.fixed_amount_max|inr }} a day for two trips (₹{{ settings.default_fixed_amount|inr }} if not set) and ₹{{ settings.middle_trip_rate }} per passenger on the rest; on Saturdays the fixed amount is ₹{{ settings.saturday_fixed_min|inr }}–₹{{ settings.saturday_fixed_max|inr }} (₹{{ settings.saturday_fixed_amount|inr }} if not set). Capacity vehicles get ₹{{ settings.capacity_vehicle_rate }} per passenger on every trip.{% endblock %}
 {% block actions %}
 {{ range_form(period, 'fleet.vehicles', {'q': q, 'status': status, 'vendor': vendor}) }}
-<a class="btn btn-secondary" href="{{ url_for('trips.uploads') }}#vehicles">Import from Excel</a>
-<a class="btn btn-primary" href="{{ url_for('fleet.vehicle_new') }}">Add a vehicle</a>
+{% if current_user.can('upload_files') %}<a class="btn btn-secondary" href="{{ url_for('trips.uploads') }}#vehicles">Import from Excel</a>{% endif %}
+{% if current_user.can('edit_vehicles') %}<a class="btn btn-primary" href="{{ url_for('fleet.vehicle_new') }}">Add a vehicle</a>{% endif %}
 {% endblock %}
 {% block content %}
 <section class="panel" aria-label="Vehicle list">
@@ -26,10 +26,14 @@
     <button class="btn btn-secondary btn-sm" type="submit">Search</button>
   </form>
 
+  {% set can_edit, can_delete = current_user.can('edit_vehicles'), current_user.can('delete_vehicles') %}
+  {% set can_bulk = can_edit or can_delete %}
+  {% if can_bulk %}
   <form id="bulk-form" method="post" action="{{ url_for('fleet.vehicle_bulk') }}">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <div class="bulk" id="bulk-bar" aria-live="polite">
       <b id="bulk-count">0 selected</b>
+      {% if can_edit %}
       <label class="sr-only" for="bulk-status">Payment status</label>
       <select class="input input-sm" id="bulk-status" name="payment_status" style="width: auto">
         <option value="">Keep payment status</option>
@@ -39,8 +43,14 @@
       <div class="money-input" style="width: 160px"><span>₹</span><input class="input input-sm" name="fixed_amount" inputmode="decimal" placeholder="Fixed / day" aria-label="Fixed amount per day"></div>
       <div class="money-input" style="width: 160px"><span>₹</span><input class="input input-sm" name="seat_rate" inputmode="decimal" placeholder="Rate / passenger" aria-label="Rate per passenger"></div>
       <button class="btn btn-primary btn-sm" type="submit">Apply to selected</button>
+      {% endif %}
+      {% if can_delete %}
+      <button class="btn btn-danger btn-sm bulk-delete" type="submit" formaction="{{ url_for('fleet.vehicle_bulk_delete') }}"
+              data-confirm-count="Delete {n} selected vehicle(s)? Their trips, payments and fines are kept; deleted vehicles are then priced with default rules.">Delete selected</button>
+      {% endif %}
     </div>
   </form>
+  {% endif %}
 
   {% if not vehicles %}
     {% if q or status or vendor %}
@@ -53,7 +63,7 @@
     <table class="table">
       <thead>
         <tr>
-          <th scope="col" style="width: 40px"><input type="checkbox" id="select-all" aria-label="Select all vehicles shown"></th>
+          {% if can_bulk %}<th scope="col" style="width: 40px"><input type="checkbox" id="select-all" aria-label="Select all vehicles shown"></th>{% endif %}
           <th scope="col">Vehicle</th>
           <th scope="col" class="num">Seats</th>
           <th scope="col">Route</th>
@@ -71,7 +81,7 @@
       {% for v in vehicles %}
         {% set s = stats.get(v.number) %}
         <tr>
-          <td><input type="checkbox" class="row-check" name="ids" value="{{ v.id }}" form="bulk-form" aria-label="Select {{ v.number }}"></td>
+          {% if can_bulk %}<td><input type="checkbox" class="row-check" name="ids" value="{{ v.id }}" form="bulk-form" aria-label="Select {{ v.number }}"></td>{% endif %}
           <td>
             <a class="row-link plate" href="{{ url_for('fleet.vehicle_edit', vehicle_id=v.id) }}">{{ v.number }}</a>
             {% if not v.active %} <span class="tag tag-plain">Inactive</span>{% endif %}
@@ -93,8 +103,8 @@
           <td class="num">{% if b and b.pending %}<span class="strong">{{ money(b.pending) }}</span>{% elif b and b.paid %}<span class="tag tag-fixed">Settled</span>{% else %}<span class="dash">—</span>{% endif %}
             {% if fines_waiting.get(v.number) %}<a class="sub neg" href="{{ url_for('fines.fines', q=v.number) }}">Fines − {{ money(fines_waiting[v.number]) }}</a>{% endif %}</td>
           <td><div class="actions">
-            {% if b and b.pending %}<a class="btn btn-primary btn-sm" href="{{ url_for('payments.new', vehicle=v.number, **range_args) }}" aria-label="Pay {{ v.number }} {{ money(b.pending) }}">Pay</a>{% endif %}
-            <a class="btn btn-quiet btn-sm" href="{{ url_for('fleet.vehicle_edit', vehicle_id=v.id) }}" aria-label="Edit {{ v.number }}">Edit</a>
+            {% if b and b.pending and current_user.can('make_payments') %}<a class="btn btn-primary btn-sm" href="{{ url_for('payments.new', vehicle=v.number, **range_args) }}" aria-label="Pay {{ v.number }} {{ money(b.pending) }}">Pay</a>{% endif %}
+            <a class="btn btn-quiet btn-sm" href="{{ url_for('fleet.vehicle_edit', vehicle_id=v.id) }}" aria-label="{{ 'Edit' if can_edit else 'View' }} {{ v.number }}">{{ 'Edit' if can_edit else 'View' }}</a>
           </div></td>
         </tr>
       {% endfor %}

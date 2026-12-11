@@ -152,9 +152,10 @@ def create_app(config: dict | None = None) -> Flask:
     login_manager.init_app(app)
 
     # host routing runs before CSRF and sign-in checks, so wrong-host requests move first
-    from . import hosts, security
+    from . import hosts, rbac, security
     hosts.init_app(app, hosts.from_env())
     security.init_app(app)
+    rbac.init_app(app)
 
     @app.route("/healthz")
     def healthz():
@@ -171,6 +172,7 @@ def create_app(config: dict | None = None) -> Flask:
         models.upgrade_schema()
         models.ensure_default_settings()
         models.ensure_default_fine_reasons()
+        models.ensure_default_roles()
         _bootstrap_admin(app)
 
     from . import cli

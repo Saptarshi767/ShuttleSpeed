@@ -5,6 +5,7 @@
   <p class="muted">Error {{ code }}</p>
   <h1>{{ message }}</h1>
   <p>{% if code == 404 %}The link may be out of date, or the record was removed.{% elif code == 413 %}Split the workbook, or save only the sheet you need, and upload again.{% elif code == 403 %}This page needs administrator access.{% else %}Go back and try again. If it keeps happening, tell an administrator what you were doing.{% endif %}</p>
-  <a class="btn btn-primary" href="{{ url_for('main.dashboard') }}">Go to this period's settlement</a>
+  {% if current_user.is_authenticated %}<a class="btn btn-primary" href="{{ home_url() }}">Go to your start page</a>
+  {% else %}<a class="btn btn-primary" href="{{ url_for('auth.login') }}">Sign in</a>{% endif %}
 </main>
 {% endblock %}

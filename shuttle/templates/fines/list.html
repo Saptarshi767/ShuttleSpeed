@@ -4,7 +4,7 @@
 {% block title %}Fines imposed{% endblock %}
 {% block heading %}Fines imposed{% endblock %}
 {% block lede %}A fine is deducted from the vehicle's next payment and listed on its invoice and billing email.{% endblock %}
-{% block actions %}{% if current_user.is_admin %}<a class="btn btn-secondary" href="{{ url_for('fines.reasons') }}">Fine reasons</a>{% endif %}{% endblock %}
+{% block actions %}{% if current_user.can('fine_reasons') %}<a class="btn btn-secondary" href="{{ url_for('fines.reasons') }}">Fine reasons</a>{% endif %}{% endblock %}
 {% block content %}
 <div class="split split-wide-left fines-layout">
   <section class="panel" aria-label="Fines">
@@ -40,11 +40,13 @@
             </td>
             <td><div class="actions">
               {% if x.status == 'outstanding' %}
+              {% if current_user.can('impose_fines') %}
               <form method="post" action="{{ url_for('fines.notify', fine_id=x.id) }}" data-busy="Sending…">
                 <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
                 <button class="btn btn-quiet btn-sm" type="submit">{{ 'Email again' if x.email_status == 'sent' else 'Email vendor' }}</button>
               </form>
-              {% if current_user.is_admin %}
+              {% endif %}
+              {% if current_user.can('cancel_fines') %}
               <details class="pop">
                 <summary class="btn btn-secondary btn-sm">Cancel</summary>
                 <form class="pop-body" method="post" action="{{ url_for('fines.cancel', fine_id=x.id) }}">
@@ -68,6 +70,7 @@
     {% endif %}
   </section>
 
+  {% if current_user.can('impose_fines') %}
   <form method="post" class="panel" novalidate aria-labelledby="new-fine-h" data-busy="Saving…">
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <div class="panel-head"><h2 id="new-fine-h">Impose a fine</h2></div>
@@ -83,12 +86,13 @@
             <option value="">Choose a reason</option>
             {% for r in reasons %}<option value="{{ r.id }}" data-amount="{{ '%g'|format(r.default_amount) if r.default_amount else '' }}" {{ 'selected' if f.get('reason_id') == r.id|string }}>{{ r.name }}{% if r.default_amount %} (usually ₹{{ r.default_amount|inr }}){% endif %}</option>{% endfor %}
           </select>
-          <div class="hint" id="amt-hint">Leave the amount blank to use the reason's usual amount.{% if current_user.is_admin %} <a href="{{ url_for('fines.reasons') }}">Edit reasons</a>{% endif %}</div></div>
+          <div class="hint" id="amt-hint">Leave the amount blank to use the reason's usual amount.{% if current_user.can('fine_reasons') %} <a href="{{ url_for('fines.reasons') }}">Edit reasons</a>{% endif %}</div></div>
         <div class="field wide"><label for="note">Details</label><textarea class="input" id="note" name="note" maxlength="500" placeholder="Optional, e.g. reported 40 minutes late for the 07:40 trip">{{ f.get('note', '') }}</textarea></div>
         <div class="field wide"><label class="check"><input type="checkbox" name="notify" value="1" {{ 'checked' if not form or f.get('notify') }}> Email the vendor a fine notice</label></div>
       </div>
     </div>
     <div class="panel-foot"><span class="start muted">Deducted from the next payment.</span><button class="btn btn-primary" type="submit">Impose fine</button></div>
   </form>
+  {% endif %}
 </div>
 {% endblock %}

@@ -11,7 +11,9 @@ A small web app for a shuttle operator's accounts team. It reads the trip export
 - **TDS.** Each vehicle has a vendor type: Individual (1%), Partnership (2%) or Proprietorship (1%); the slab is editable on **Payment rules**. TDS is taken on the gross billing, before fines, rounded to the rupee. Net paid = gross billing - fines - TDS, shown on the Pay page, invoice PDF and billing email.
 - **Billing email.** Each payment sends an HTML email with the billing summary, the fines deducted and the TDS, plus the invoice PDF. The **Billing email** on Payment rules is shown in it, copied on it and used for replies. **Preview email** on a payment shows exactly what the vendor gets.
 - **No pay.** Any trip can be marked "no pay" in the Trip ledger until its day is paid. Paid days are locked so they always match the invoice; an administrator can void a payment to unlock them.
-- **Users.** Sign in with email or phone number and a password, or with a 6-digit code emailed to you. **Forgot password** emails a reset code. There are two roles: Administrator and Accounts staff.
+- **Users.** Sign in with email or phone number and a password, or with a 6-digit code emailed to you. **Forgot password** emails a reset code.
+- **Roles and permissions.** Each user has one role. On **Users and access → Roles and permissions** an administrator ticks, per role, which tabs it sees and which actions it may take (21 permissions, e.g. Record payments, Void payments, Delete vehicles). Hidden tabs are also blocked if typed in (`shuttle/rbac.py`). Built in: Administrator (everything, and the only role that manages users and roles) and Accounts staff; add any others (Viewer, Supervisor, ...).
+- **Bulk delete.** Tick vehicles on the Vehicles tab and press **Delete selected** (needs the Delete vehicles permission). Their trips, payments and fines are kept.
 
 Deploying for a team: see **[DEPLOYMENT.md](DEPLOYMENT.md)** (Render + Supabase, or an office PC with Cloudflare Tunnel).
 

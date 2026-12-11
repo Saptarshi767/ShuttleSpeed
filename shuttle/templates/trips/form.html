@@ -42,7 +42,7 @@
   <div class="panel-foot"><a class="btn btn-secondary" href="{{ url_for('trips.ledger') }}">Back to trip ledger</a></div>
   {% else %}
   <div class="panel-foot">
-    {% if not is_new and current_user.is_admin %}
+    {% if not is_new and current_user.can('delete_trips') %}
     <button class="btn btn-danger start" type="submit" form="delete-trip">Delete trip</button>
     {% endif %}
     <a class="btn btn-quiet" href="{{ url_for('trips.ledger') }}">Cancel</a>
@@ -50,7 +50,7 @@
   </div>
   {% endif %}
 </form>
-{% if not is_new and current_user.is_admin %}
+{% if not is_new and current_user.can('delete_trips') %}
 <form id="delete-trip" method="post" action="{{ url_for('trips.trip_delete', trip_id=trip.id) }}" data-confirm="Delete trip {{ trip.trip_code }}? This cannot be undone.">
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
 </form>

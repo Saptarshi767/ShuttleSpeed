@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Your account{% endblock %}
 {% block heading %}Your account{% endblock %}
-{% block lede %}{{ user.ROLES.get(user.role) }}{% if user.last_login_at %}. Last signed in {{ user.last_login_at|ist }} IST{% endif %}.{% endblock %}
+{% block lede %}{{ user.role_name }}{% if user.last_login_at %}. Last signed in {{ user.last_login_at|ist }} IST{% endif %}.{% endblock %}
 {% block content %}
 <form method="post" class="panel form-panel" novalidate>
   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">

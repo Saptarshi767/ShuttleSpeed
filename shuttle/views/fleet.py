@@ -180,6 +180,28 @@ def vehicle_delete(vehicle_id: int):
     return redirect(url_for("fleet.vehicles"))
 
 
+@bp.route("/vehicles/bulk-delete", methods=["POST"])
+@admin_required
+def vehicle_bulk_delete():
+    """Delete the ticked vehicles. Trips, payments and fines keep their vehicle number."""
+    ids = [int(i) for i in request.form.getlist("ids") if i.isdigit()]
+    vehicles = Vehicle.query.filter(Vehicle.id.in_(ids)).order_by(Vehicle.number).all() if ids else []
+    if not vehicles:
+        flash("Select at least one vehicle to delete.", "error")
+        return redirect(request.referrer or url_for("fleet.vehicles"))
+    numbers = [v.number for v in vehicles]
+    waiting = Fine.query.filter(Fine.vehicle_number.in_(numbers), Fine.payment_id.is_(None),
+                                Fine.cancelled_at.is_(None)).count()
+    for v in vehicles:
+        db.session.delete(v)
+    db.session.commit()
+    shown = ", ".join(numbers[:8]) + (f" and {len(numbers) - 8} more" if len(numbers) > 8 else "")
+    flash(f"Deleted {len(numbers)} vehicle{'s' if len(numbers) != 1 else ''}: {shown}. Their trips and payments are kept"
+          " and are now priced with default rules." + (f" {waiting} waiting fine{'s' if waiting != 1 else ''} stay on file."
+                                                       if waiting else ""), "info")
+    return redirect(request.referrer or url_for("fleet.vehicles"))
+
+
 @bp.route("/vehicles/bulk", methods=["POST"])
 @login_required
 def vehicle_bulk():

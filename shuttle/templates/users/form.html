@@ -19,7 +19,8 @@
       <legend class="section-title">Access</legend>
       <div class="field"><label for="role">Role</label>
         {% set cur = form.get('role') if posted else (user.role if user else 'staff') %}
-        <select class="input" id="role" name="role">{% for k, v in (user.ROLES if user else {'admin': 'Administrator', 'staff': 'Accounts staff'}).items() %}<option value="{{ k }}" {{ 'selected' if cur == k }}>{{ v }}</option>{% endfor %}</select></div>
+        <select class="input" id="role" name="role" aria-describedby="role-hint">{% for r in roles %}<option value="{{ r.key }}" {{ 'selected' if cur == r.key }}>{{ r.name }}</option>{% endfor %}</select>
+        <div class="hint" id="role-hint"><a href="{{ url_for('admin.roles') }}">See what each role can do</a></div></div>
       {% if user %}
       <div class="field field-end"><label class="check"><input type="checkbox" name="active" value="1" {{ 'checked' if (form.get('active') if posted else user.active) }}> Can sign in</label></div>
       {% endif %}
