@@ -610,7 +610,8 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
         "sat": table.col("saturday fixed amount", "saturday amount", "saturday fixed", "saturday"),
         # optional: this vehicle's own fixed-pair cut-offs (blank = Payment rules times)
         "first_by": table.col("first trip by", "first trip must start by", "morning cut off", "morning cutoff"),
-        "last_after": table.col("last trip after", "last trip must start after", "evening cut off", "evening cutoff"),
+        "last_after": table.col("last trip from", "last trip after", "last trip must start after",
+                                "last trip must start at or after", "evening cut off", "evening cutoff"),
     }
     from .security import normalize_email, normalize_phone
     g = Table.get
@@ -626,7 +627,7 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
                                         "fixed": None, "rate": None, "partner": None, "remark": None,
                                         "email": None, "phone": None, "vtype": None, "sat": None,
                                         "first_by": None, "last_after": None})
-        for key, label in (("first_by", "first trip by"), ("last_after", "last trip after")):
+        for key, label in (("first_by", "first trip by"), ("last_after", "last trip from")):
             raw_time = g(row, c[key])
             if item[key] is None and raw_time not in (None, ""):
                 item[key] = to_time(raw_time)
@@ -752,7 +753,7 @@ TEMPLATES = {
                 ["T0001", "COMPLETED", 1, 87]),
     "vehicles": (["Vehicle Number", "Seat Capacity", "Route Name", "Payment Status", "Fixed Amount",
                   "Saturday Fixed Amount", "Per Passenger Rate", "Vendor Name", "Vendor Email", "Vendor Phone",
-                  "Vendor Type", "First Trip By", "Last Trip After", "Remark"],
+                  "Vendor Type", "First Trip By", "Last Trip From", "Remark"],
                  ["WB19J1839", 25, "Kadampukur-Joka", "Fixed", 3500, 2500, "", "Royal Travels",
                   "accounts@royaltravels.example", "9800000000", "Proprietorship", "", "", ""]),
 }

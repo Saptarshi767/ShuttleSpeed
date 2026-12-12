@@ -103,7 +103,7 @@ def _vehicle_from_form(vehicle: Vehicle, form) -> list[str]:
     # window (billing.cutoff_window), so a time that would not is dropped, with a note saying why.
     cutoffs, dropped = {}, []
     for key, label in (("morning_cutoff", "First trip counts as fixed if it starts by"),
-                       ("evening_cutoff", "Last trip counts as fixed if it starts after")):
+                       ("evening_cutoff", "Last trip counts as fixed if it starts at or after")):
         raw = (form.get(key) or "").strip()
         cutoffs[key] = to_time(raw) if raw else None
         if raw and cutoffs[key] is None:
@@ -113,8 +113,8 @@ def _vehicle_from_form(vehicle: Vehicle, form) -> list[str]:
                        f"up to {rules.morning_cutoff:%H:%M})")
         cutoffs["morning_cutoff"] = None
     if cutoffs["evening_cutoff"] is not None and cutoffs["evening_cutoff"] >= rules.evening_cutoff:
-        dropped.append(f"last trip after {cutoffs['evening_cutoff']:%H:%M} (Payment rules already allow a last trip "
-                       f"after {rules.evening_cutoff:%H:%M})")
+        dropped.append(f"last trip from {cutoffs['evening_cutoff']:%H:%M} (Payment rules already allow a last trip "
+                       f"from {rules.evening_cutoff:%H:%M})")
         cutoffs["evening_cutoff"] = None
     window = billing.cutoff_window(billing.VehicleTerms(morning_cutoff=cutoffs["morning_cutoff"],
                                                         evening_cutoff=cutoffs["evening_cutoff"]), rules)
