@@ -16,18 +16,22 @@
     <div class="field grow"><label for="q">Search</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="q" name="q" value="{{ q }}" placeholder="Number, route or vendor" autocomplete="off"></div></div>
     <div class="field"><span class="label" id="status-label">Paid as</span>
       <div class="segmented" role="group" aria-labelledby="status-label">
-        <a href="{{ url_for('fleet.vehicles', q=q, **range_args) }}" {% if not status %}aria-current="true"{% endif %}>All<small>{{ counts['all'] }}</small></a>
-        <a href="{{ url_for('fleet.vehicles', q=q, status='FIXED', **range_args) }}" {% if status == 'FIXED' %}aria-current="true"{% endif %}>Fixed<small>{{ counts['FIXED'] }}</small></a>
-        <a href="{{ url_for('fleet.vehicles', q=q, status='CAPACITY', **range_args) }}" {% if status == 'CAPACITY' %}aria-current="true"{% endif %}>Capacity<small>{{ counts['CAPACITY'] }}</small></a>
+        <a href="{{ url_for('fleet.vehicles', q=q, missing=missing or None, **range_args) }}" {% if not status %}aria-current="true"{% endif %}>All<small>{{ counts['all'] }}</small></a>
+        <a href="{{ url_for('fleet.vehicles', q=q, status='FIXED', missing=missing or None, **range_args) }}" {% if status == 'FIXED' %}aria-current="true"{% endif %}>Fixed<small>{{ counts['FIXED'] }}</small></a>
+        <a href="{{ url_for('fleet.vehicles', q=q, status='CAPACITY', missing=missing or None, **range_args) }}" {% if status == 'CAPACITY' %}aria-current="true"{% endif %}>Capacity<small>{{ counts['CAPACITY'] }}</small></a>
       </div>
     </div>
     {{ vendor_select(vendors, vendor) }}
     {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+    {% if missing %}<input type="hidden" name="missing" value="email">{% endif %}
     <div class="filter-actions">
       <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
-      {% if q or status or vendor %}<a class="btn btn-quiet btn-sm" href="{{ url_for('fleet.vehicles', **{'from': period.start.isoformat(), 'to': period.end.isoformat()}) }}">Clear</a>{% endif %}
+      {% if q or status or vendor or missing %}<a class="btn btn-quiet btn-sm" href="{{ url_for('fleet.vehicles', **{'from': period.start.isoformat(), 'to': period.end.isoformat()}) }}">Clear</a>{% endif %}
     </div>
   </form>
+  {% if missing %}
+  <p class="filter-note">Showing active vehicles with no vendor email. Add one on each vehicle so its invoices and fine notices can be emailed. <a href="{{ url_for('fleet.vehicles', q=q or None, status=status or None, **range_args) }}">Show every vehicle</a></p>
+  {% endif %}
 
   {% set can_edit, can_delete = current_user.can('edit_vehicles'), current_user.can('delete_vehicles') %}
   {% set can_bulk = can_edit or can_delete %}
@@ -56,7 +60,9 @@
   {% endif %}
 
   {% if not vehicles %}
-    {% if q or status or vendor %}
+    {% if missing and not (q or status or vendor) %}
+      {{ empty_state("Every vehicle has a vendor email", "All active vehicles have a vendor email, so their invoices and fine notices can be emailed.", url_for('fleet.vehicles'), "Show all vehicles") }}
+    {% elif q or status or vendor or missing %}
       {{ empty_state("No vehicles match", "Nothing matches “" ~ q ~ "”" if q else ("No vehicles for vendor " ~ vendor if vendor else "No vehicles have this payment status yet."), url_for('fleet.vehicles'), "Show all vehicles") }}
     {% else %}
       {{ empty_state("No vehicles configured", "Import the vehicle sheet (Payment File → Raw File or Sheet2), or add vehicles one at a time. Vehicles also appear when trips are uploaded, with default terms.", url_for('trips.uploads') ~ '#vehicles', "Import vehicles") }}

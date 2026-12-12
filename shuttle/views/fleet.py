@@ -31,6 +31,10 @@ def vehicles():
                                  Vehicle.fleet_partner.ilike(like)))
     if status in billing.PAYMENT_STATUSES:
         query = query.filter(Vehicle.payment_status == status)
+    # "missing=email": the vehicles the notification bell lists as having no vendor email
+    missing = "email" if request.args.get("missing") == "email" else ""
+    if missing:
+        query = query.filter(Vehicle.active.is_(True), or_(Vehicle.vendor_email.is_(None), Vehicle.vendor_email == ""))
     vendor = (request.args.get("vendor") or "").strip()
     only = vendor_vehicles(vendor)
     if only is not None:
@@ -48,7 +52,7 @@ def vehicles():
     return render_template("vehicles/list.html", vehicles=items, stats=stats, period=period,
                            q=q, status=status, counts=counts, settings=get_settings(),
                            balances=balances, balance_total=balance_total, fines_waiting=fines_waiting,
-                           vendor=vendor, vendors=vendor_names())
+                           vendor=vendor, vendors=vendor_names(), missing=missing)
 
 
 def _vehicle_from_form(vehicle: Vehicle, form) -> list[str]:

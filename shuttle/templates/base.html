@@ -87,6 +87,7 @@
         {% if self.lede()|trim %}<p class="lede">{% block lede %}{% endblock %}</p>{% endif %}
       </div>
       {% if self.actions()|trim %}<div class="page-actions">{% block actions %}{% endblock %}</div>{% endif %}
+      {% include "_notifications.html" %}
     </header>
     <main class="content" id="content" tabindex="-1">
       {{ messages() }}

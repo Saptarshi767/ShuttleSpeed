@@ -179,6 +179,17 @@
     });
   });
 
+  // ---- notification bell: a click outside the panel or Escape closes it ----
+  var notify = document.querySelector("details[data-notify]");
+  if (notify) {
+    document.addEventListener("click", function (e) {
+      if (notify.open && !notify.contains(e.target)) notify.open = false;
+    });
+    document.addEventListener("keydown", function (e) {
+      if (e.key === "Escape" && notify.open) { notify.open = false; notify.querySelector("summary").focus(); }
+    });
+  }
+
   // ---- only one "no pay" popover open at a time; Escape closes it ----
   var pops = document.querySelectorAll("details.pop");
   pops.forEach(function (d) {
