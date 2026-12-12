@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_state %}
+{% block title %}Audit log{% endblock %}
+{% block heading %}Audit log{% endblock %}
+{% block lede %}Deletions, voids, data wipes and refused attempts, newest first. Entries cannot be edited or deleted.{% endblock %}
+{% block actions %}<a class="btn btn-secondary" href="{{ url_for('admin.data_tools') }}">Delete data</a>{% endblock %}
+{% block content %}
+<section class="panel" aria-label="Audit entries">
+  <form class="filters" method="get">
+    <div class="field"><label for="action">Show</label>
+      <select class="input input-sm" id="action" name="action">
+        <option value="">Everything</option>
+        {% for k, v in labels.items() %}<option value="{{ k }}" {{ 'selected' if action == k }}>{{ v }}</option>{% endfor %}
+      </select></div>
+    <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+    {% if action %}<a class="btn btn-quiet btn-sm" href="{{ url_for('admin.audit_log') }}">Clear</a>{% endif %}
+  </form>
+  {% if entries %}
+  <div class="table-scroll">
+    <table class="table">
+      <thead><tr><th scope="col">When (IST)</th><th scope="col">Who</th><th scope="col">What</th><th scope="col">Details</th></tr></thead>
+      <tbody>
+      {% for e in entries %}
+        <tr>
+          <td class="nowrap">{{ e.created_at|ist }}</td>
+          <td>{{ e.user_name or '—' }}<span class="sub">{{ e.user_email or '' }}{% if e.ip %} · {{ e.ip }}{% endif %}</span></td>
+          <td class="nowrap"><span class="tag {{ 'tag-danger' if e.action in ('data_delete', 'trip_delete', 'vehicle_delete', 'route_delete') else ('tag-capacity' if e.action in ('data_delete_refused', 'access_denied') else 'tag-plain') }}">{{ e.label }}</span></td>
+          <td>{{ e.summary }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+    {{ empty_state("Nothing recorded yet", "Deleting trips, vehicles or routes, voiding payments, cancelling fines and using Delete data are recorded here.") }}
+  {% endif %}
+</section>
+{% endblock %}

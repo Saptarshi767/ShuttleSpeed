@@ -85,7 +85,10 @@ ENDPOINTS: dict[str, str | tuple[str, str]] = {
     "admin.settings": "payment_rules",
 }
 # only the admin role, never grantable: whoever manages access could otherwise give themselves anything
-ADMIN_ONLY = {"admin.users", "admin.user_new", "admin.user_edit", "admin.roles"}
+ADMIN_ONLY = {"admin.users", "admin.user_new", "admin.user_edit", "admin.roles",
+              "admin.data_tools", "admin.data_backup", "admin.data_delete", "admin.audit_log"}
+# refused with a 403 and written to the audit log, never silently redirected
+SENSITIVE = {"admin.data_tools", "admin.data_backup", "admin.data_delete"}
 # open to every signed-in user (or to everyone)
 OPEN = {"static", "healthz", "auth.setup", "auth.login", "auth.code_login", "auth.forgot", "auth.reset",
         "auth.change_password", "auth.logout", "auth.account"}
@@ -147,6 +150,11 @@ def init_app(app) -> None:
             return None  # sign-in checks happen in the views
         if allowed(ep, request.method):
             return None
+        if ep in SENSITIVE:
+            from .models import audit
+            audit("access_denied", f"Refused {ep} for {current_user.email or current_user.name} (role {current_user.role})",
+                  {"method": request.method, "path": request.path})
+            abort(403, description="Only administrators can use the data tools.")
         home = home_endpoint(current_user)
         if ep == "main.dashboard" and home != ep:  # the dashboard is the default landing page
             return redirect(url_for(home))

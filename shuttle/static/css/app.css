@@ -109,6 +109,8 @@ svg.icon { flex: none; vertical-align: -3px; }
 }
 .nav-links a:hover { background: rgba(18, 26, 46, .045); color: var(--ink); }
 .nav-links a[aria-current="page"] { border-left-color: var(--accent); color: var(--brand); font-weight: 700; background: var(--sheet); }
+.nav-links a.nav-danger { color: var(--danger); }
+.nav-links a.nav-danger[aria-current="page"] { color: var(--danger); border-left-color: var(--danger); }
 .nav-user { border-top: 1px solid var(--rule); padding: var(--s4) var(--s2) 0; display: flex; align-items: center; gap: var(--s2); }
 .nav-user .who { flex: 1; min-width: 0; }
 .nav-user .who a { display: block; font-weight: 700; color: var(--ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; }
@@ -514,6 +516,74 @@ a.tag-link:hover { text-decoration: underline; }
 .void-form { display: grid; gap: var(--s3); max-width: 620px; }
 .void-row { display: flex; gap: var(--s2); }
 .void-row .input { flex: 1; min-width: 0; }
+
+/* vehicles table: Pay above Edit so the last column never gets cut off */
+.vehicles-table .actions { flex-direction: column; align-items: flex-end; gap: 2px; }
+.vehicles-table td:nth-child(4) { min-width: 140px; }
+
+/* filter bars: fields on the left, Apply / Clear kept together at the end */
+.filter-actions { display: flex; gap: var(--s2); align-items: center; margin-left: auto; }
+
+/* trip ledger: one block per vehicle-day */
+.ledger-table td, .ledger-table th { vertical-align: top; }
+.ledger-table thead th { top: 0; }
+.ledger-table .day-group + .day-group .day-row th { border-top: 8px solid var(--paper); }
+.ledger-table .day-row th { position: static; background: var(--brand-tint); color: var(--ink); text-transform: none; letter-spacing: 0; font-size: 14px; font-weight: 500; padding: 9px 14px; border-bottom: 1px solid var(--rule); }
+.day-row-inner { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.day-row-inner .plate { font-size: 15px; font-weight: 700; color: var(--brand); }
+.day-when { min-width: 96px; }
+.day-vendor { font-size: 13px; }
+.day-meta { font-size: 13px; color: var(--ink-2); }
+.day-end { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; }
+.day-total { font-size: 15px; font-variant-numeric: tabular-nums; }
+.day-warn { margin-top: 6px; font-size: 13px; color: var(--danger); font-weight: 600; }
+.ledger-table .priced { max-width: 420px; }
+.ledger-table .priced .tag + .sub { margin-top: 4px; }
+.row-actions { display: flex; justify-content: flex-end; gap: 2px; margin-top: 4px; }
+.row-actions .btn-sm { min-height: 26px; padding: 0 6px; font-size: 12.5px; }
+.row-actions .pop-body { text-align: left; }
+/* phones: each trip becomes a short card under its vehicle-day header, nothing scrolls sideways */
+@media (max-width: 720px) {
+  .ledger-wrap.table-scroll { max-height: none; overflow: visible; }
+  .table-scroll > .table.ledger-table { min-width: 0; }
+  .ledger-table, .ledger-table tbody, .ledger-table tr, .ledger-table th, .ledger-table td { display: block; }
+  .ledger-table .day-row th { white-space: normal; }
+  .day-end { margin-left: 0; width: 100%; justify-content: space-between; }
+  .ledger-table thead { display: none; }
+  .ledger-table .day-row th { padding: 10px 12px; }
+  .ledger-table .day-group + .day-group .day-row th { border-top-width: 6px; }
+  .ledger-table tr:not(.day-row) { display: grid; grid-template-columns: 48px minmax(0, 1fr) auto;
+    grid-template-areas: "time trip amount" ". pax amount" ". rev rev" ". priced priced"; gap: 4px 10px;
+    padding: 10px 12px; border-bottom: 1px solid var(--rule); }
+  .ledger-table .c-pax, .ledger-table .c-rev { white-space: normal; }
+  .ledger-table .c-pax .sub { display: inline; margin-left: 6px; }
+  .ledger-table tr:not(.day-row) td { padding: 0; border: 0; text-align: left; }
+  .ledger-table .c-time { grid-area: time; }
+  .ledger-table .c-trip { grid-area: trip; }
+  .ledger-table .c-pax { grid-area: pax; }
+  .ledger-table .c-rev { grid-area: rev; }
+  .ledger-table .c-priced { grid-area: priced; max-width: none; }
+  .ledger-table .c-amount { grid-area: amount; text-align: right; }
+  .ledger-table .c-pax::before, .ledger-table .c-rev::before { content: attr(data-label) " "; color: var(--muted); font-size: 12px; }
+}
+
+/* delete data */
+.data-steps { display: grid; gap: var(--s5); }
+.data-steps > .panel + .panel { margin-top: 0; }
+.step-no { display: inline-grid; place-items: center; width: 22px; height: 22px; margin-right: 6px; border-radius: 50%; background: var(--brand); color: #fff; font-size: 12px; font-weight: 800; vertical-align: 1px; }
+.data-backup { display: flex; align-items: center; justify-content: space-between; gap: var(--s4); flex-wrap: wrap; }
+.data-backup p { max-width: 60ch; color: var(--ink-2); }
+.danger-panel { border-color: #efc4c0; }
+.danger-panel .panel-head { background: var(--danger-tint); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+.danger-panel .step-no { background: var(--danger); }
+.wipe-list { border: 0; margin: 0; padding: 0; }
+.wipe-item { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: var(--s3); align-items: start; padding: var(--s3) var(--s5); border-bottom: 1px solid var(--rule); cursor: pointer; }
+.wipe-item:hover { background: var(--sheet-alt); }
+.wipe-item input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--danger); }
+.wipe-item .num { font-size: 15px; }
+.wipe-hint { margin-top: var(--s3); }
+.kept-list { margin: 0; padding-left: 20px; display: grid; gap: 4px; color: var(--ink-2); font-size: 14px; }
+.recent-audit { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s3); font-size: 14px; }
 
 /* roles and permissions matrix */
 .perm-matrix th[scope="row"] { font-weight: 500; min-width: 260px; }

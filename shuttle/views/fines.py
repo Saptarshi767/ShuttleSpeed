@@ -8,7 +8,7 @@ from sqlalchemy import func
 from .. import emails
 from ..extensions import db
 from ..importers import clean_vehicle, to_date, to_float
-from ..models import Fine, FineReason, Vehicle, local_today, utcnow, vendor_names, vendor_vehicles
+from ..models import Fine, FineReason, Vehicle, audit, local_today, utcnow, vendor_names, vendor_vehicles
 from ..security import admin_required
 
 bp = Blueprint("fines", __name__)
@@ -109,6 +109,8 @@ def cancel(fine_id: int):
         flash("Give a reason for cancelling the fine.", "error")
     else:
         fine.cancelled_at, fine.cancelled_by_id, fine.cancel_reason = utcnow(), current_user.id, reason
+        audit("fine_cancel", f"Cancelled a \u20b9{fine.amount:,.2f} fine on {fine.vehicle_number} ({fine.reason})",
+              {"fine": fine.id, "vehicle": fine.vehicle_number, "amount": fine.amount, "reason": reason}, commit=False)
         db.session.commit()
         flash(f"Fine of \u20b9{fine.amount:,.2f} on {fine.vehicle_number} cancelled. It will not be deducted.", "info")
     return redirect(request.referrer or url_for("fines.fines"))

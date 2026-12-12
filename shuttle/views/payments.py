@@ -10,7 +10,7 @@ from flask_login import current_user, login_required
 from .. import payments as pay
 from ..extensions import db
 from ..importers import clean_vehicle, to_date
-from ..models import Payment, local_today, vendor_names, vendor_vehicles
+from ..models import Payment, audit, local_today, vendor_names, vendor_vehicles
 from ..reports import resolve_range
 from ..security import admin_required
 
@@ -165,6 +165,8 @@ def void(payment_id: int):
     else:
         had_fines = len(payment.fines)
         pay.void_payment(payment, current_user.id, reason)
+        audit("payment_void", f"Voided {payment.invoice_no} ({payment.vehicle_number}, \u20b9{payment.amount:,.2f})",
+              {"invoice": payment.invoice_no, "vehicle": payment.vehicle_number, "amount": payment.amount, "reason": reason})
         flash(f"{payment.invoice_no} voided. Its days are pending again and their trips can be changed."
               + (f" Its {had_fines} fine{'s' if had_fines != 1 else ''} will be deducted from the next payment instead." if had_fines else ""),
               "info")

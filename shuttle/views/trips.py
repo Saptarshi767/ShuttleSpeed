@@ -9,14 +9,14 @@ from .. import billing, payments
 from ..extensions import db
 from ..importers import (IMPORTERS, ImportFileError, clean_vehicle, template_workbook, to_date, to_int,
                          to_time)
-from ..models import (Route, Trip, UploadLog, Vehicle, billable_statuses, get_rules, vendor_names,
+from ..models import (Route, Trip, UploadLog, Vehicle, audit, billable_statuses, get_rules, vendor_names,
                       vendor_vehicles)
 from ..reports import build_period, resolve_range
 from ..security import admin_required, safe_next
 
 bp = Blueprint("trips", __name__)
 
-PAGE_SIZE = 100
+DAYS_PER_PAGE = 50   # vehicle-days per ledger page
 CATEGORY_FILTERS = {
     "pending": "Waiting for payment",
     "paid": "Paid",
@@ -73,13 +73,28 @@ def ledger():
         rows.append((trip, line, calc))
 
     total_amount = round(sum(line.amount for _, line, _ in rows if line), 2)
+
+    # one block per vehicle-day (the unit a vehicle is paid for), trips in time order inside it
+    vehicles = {v.number: v for v in Vehicle.query.all()}
+    groups: list[dict] = []
+    for trip, line, calc in rows:
+        key = (trip.trip_date, trip.vehicle_number)
+        if not groups or groups[-1]["key"] != key:
+            groups.append({"key": key, "day": trip.trip_date, "number": trip.vehicle_number, "calc": calc,
+                           "vehicle": vehicles.get(trip.vehicle_number), "hit": paid.get((trip.vehicle_number, trip.trip_date)),
+                           "rows": [], "amount": 0.0})
+        groups[-1]["rows"].append((trip, line, calc))
+        groups[-1]["amount"] = round(groups[-1]["amount"] + (line.amount if line else 0), 2)
+    for g in groups:
+        g["rows"].sort(key=lambda r: (r[0].trip_time, r[0].trip_code))
     page = max(1, request.args.get("page", 1, type=int))
-    pages = max(1, (len(rows) + PAGE_SIZE - 1) // PAGE_SIZE)
+    pages = max(1, (len(groups) + DAYS_PER_PAGE - 1) // DAYS_PER_PAGE)
     page = min(page, pages)
-    visible = rows[(page - 1) * PAGE_SIZE: page * PAGE_SIZE]
+    visible = groups[(page - 1) * DAYS_PER_PAGE: page * DAYS_PER_PAGE]
     return render_template(
-        "trips/ledger.html", rows=visible, count=len(rows), total_amount=total_amount,
-        page=page, pages=pages, period=period, vehicle_q=vehicle_q, route_q=route_q,
+        "trips/ledger.html", groups=visible, rows=rows, count=len(rows), day_count=len(groups),
+        total_amount=total_amount, page=page, pages=pages, per_page=DAYS_PER_PAGE,
+        period=period, vehicle_q=vehicle_q, route_q=route_q,
         category=category, categories=CATEGORY_FILTERS, paid=paid, vendor=vendor, vendors=vendor_names(),
         routes=[r.name for r in Route.query.order_by(Route.name).all()],
     )
@@ -208,9 +223,13 @@ def trip_delete(trip_id: int):
     if hit is not None:
         flash(_locked_message(trip, hit), "error")
         return redirect(url_for("trips.trip_edit", trip_id=trip.id))
+    info = {"trip": trip.trip_code, "vehicle": trip.vehicle_number, "date": trip.trip_date, "time": trip.trip_time,
+            "route": trip.route_name, "seats_booked": trip.seats_booked, "actual": trip.paid_passengers}
     db.session.delete(trip)
+    audit("trip_delete", f"Deleted trip {trip.trip_code} ({trip.vehicle_number}, {trip.trip_date:%d %b %Y} "
+                         f"{trip.trip_time:%H:%M})", info, commit=False)
     db.session.commit()
-    flash(f"Trip {trip.trip_code} deleted.", "info")
+    flash(f"Trip {trip.trip_code} deleted. Upload the trip file again to bring it back.", "info")
     return redirect(url_for("trips.ledger"))
 
 

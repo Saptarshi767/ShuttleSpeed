@@ -15,6 +15,8 @@ A small web app for a shuttle operator's accounts team. It reads the trip export
 - **Users.** Sign in with email or phone number and a password, or with a 6-digit code emailed to you. **Forgot password** emails a reset code.
 - **Roles and permissions.** Each user has one role. On **Users and access → Roles and permissions** an administrator ticks, per role, which tabs it sees and which actions it may take (21 permissions, e.g. Record payments, Void payments, Delete vehicles). Hidden tabs are also blocked if typed in (`shuttle/rbac.py`). Built in: Administrator (everything, and the only role that manages users and roles) and Accounts staff; add any others (Viewer, Supervisor, ...).
 - **Bulk delete.** Tick vehicles on the Vehicles tab and press **Delete selected** (needs the Delete vehicles permission). Their trips, payments and fines are kept.
+- **Delete data (administrators only).** Administration → **Delete data** permanently removes chosen data (trips, optionally for some dates only; payments; fines; vehicles; routes; upload history). It needs the administrator's password and the word DELETE typed in, then a final confirmation listing the counts. The server refuses anyone who is not an administrator with a 403, whatever the request, and five wrong passwords lock it for 10 minutes. **Download backup** saves every table to Excel first. Users, roles, rules and fine reasons are never deleted.
+- **Audit log (administrators only).** Every data deletion, refused attempt, trip / vehicle / route deletion, payment void and fine cancellation is recorded with who, when (IST), from which address and what.
 
 Deploying for a team: see **[DEPLOYMENT.md](DEPLOYMENT.md)** (Render + Supabase, or an office PC with Cloudflare Tunnel).
 

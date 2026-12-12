@@ -2,15 +2,15 @@ from __future__ import annotations
 
 from datetime import time
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from flask import Blueprint, abort, current_app, flash, redirect, render_template, request, send_file, url_for
 from flask_login import current_user
 
-from .. import billing, payments
+from .. import billing, datatools, payments
 from ..extensions import db
-from ..importers import to_float, to_int, to_time
+from ..importers import to_date, to_float, to_int, to_time
 from .. import rbac
-from ..models import Role, User, get_rules, get_settings, set_settings
-from ..security import admin_required, normalize_email
+from ..models import AuditLog, Role, User, audit, get_rules, get_settings, set_settings
+from ..security import admin_required, login_throttle, normalize_email
 from .auth import validate_user_form
 
 bp = Blueprint("admin", __name__)
@@ -213,3 +213,98 @@ def user_edit(user_id: int):
         for e in errors:
             flash(e, "error")
     return render_template("users/form.html", user=user, form=request.form, roles=_role_choices())
+
+
+# --------------------------------------------------------------------------- data tools (administrators only)
+
+
+def _require_admin() -> None:
+    """Second check inside the views, on top of rbac: these endpoints are administrator-only and
+    are refused with 403 for anyone else, however the request was made."""
+    if not (current_user.is_authenticated and current_user.is_admin):
+        audit("access_denied", f"Refused {request.endpoint}", {"method": request.method})
+        abort(403, description="Only administrators can use the data tools.")
+
+
+@bp.route("/data")
+@admin_required
+def data_tools():
+    _require_admin()
+    start, end = to_date(request.args.get("from")), to_date(request.args.get("to"))
+    recent = (AuditLog.query.filter(AuditLog.action.in_(("data_delete", "data_delete_refused", "data_backup")))
+              .order_by(AuditLog.created_at.desc()).limit(8).all())
+    return render_template("admin/data.html", scopes=datatools.SCOPES, counts=datatools.counts(start, end),
+                           all_counts=datatools.counts(), start=start, end=end, recent=recent,
+                           confirm_word=datatools.CONFIRM_WORD)
+
+
+@bp.route("/data/backup.xlsx")
+@admin_required
+def data_backup():
+    _require_admin()
+    audit("data_backup", "Downloaded a full backup", datatools.counts())
+    from ..models import local_now
+    return send_file(datatools.backup_workbook(), as_attachment=True,
+                     download_name=f"ShuttleSpeed backup {local_now():%Y-%m-%d %H%M}.xlsx",
+                     mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+
+
+@bp.route("/data/delete", methods=["POST"])
+@admin_required
+def data_delete():
+    _require_admin()
+    form = request.form
+    scopes = [k for k in datatools.SCOPE_KEYS if form.get(f"scope_{k}")]
+    start, end = to_date(form.get("from")), to_date(form.get("to"))
+    password = form.get("password") or ""
+    typed = (form.get("confirm") or "").strip()
+    throttle_key = f"wipe|{current_user.id}"
+    back = redirect(url_for("admin.data_tools", **({"from": start.isoformat()} if start else {}),
+                            **({"to": end.isoformat()} if end else {})))
+
+    def refuse(reason: str, message: str):
+        audit("data_delete_refused", f"Deletion refused: {reason}",
+              {"scopes": scopes, "from": start, "to": end, "reason": reason})
+        flash(message, "error")
+        return back
+
+    if login_throttle.blocked(throttle_key):
+        return refuse("too many wrong passwords", "Too many wrong passwords. Wait 10 minutes and try again.")
+    if not scopes:
+        return refuse("nothing selected", "Tick what to delete first.")
+    if (form.get("from") and start is None) or (form.get("to") and end is None) or (start and end and start > end):
+        return refuse("bad dates", "Check the trip dates: use From on or before To.")
+    if not current_user.check_password(password):
+        login_throttle.fail(throttle_key)
+        return refuse("wrong password", "That password is not right. Nothing was deleted.")
+    if typed != datatools.CONFIRM_WORD:
+        return refuse("confirmation word missing",
+                      f"Type {datatools.CONFIRM_WORD} in capitals to confirm. Nothing was deleted.")
+    login_throttle.reset(throttle_key)
+    before = datatools.counts(start, end)
+    try:
+        done = datatools.delete(scopes, start, end)
+    except Exception as exc:  # the transaction was rolled back
+        current_app.logger.exception("Data deletion failed")
+        return refuse(f"error {exc.__class__.__name__}", "Deletion failed and nothing was changed. Try again.")
+    span = ""
+    if "trips" in scopes and (start or end):
+        span = f" (trips {start:%d %b %Y} to {end:%d %b %Y})" if start and end else \
+            (f" (trips from {start:%d %b %Y})" if start else f" (trips up to {end:%d %b %Y})")
+    summary = ", ".join(f"{done.get(k, 0):,} {datatools.LABELS[k].lower()}" for k in scopes)
+    audit("data_delete", f"Deleted {summary}{span}",
+          {"scopes": scopes, "from": start, "to": end, "deleted": done, "before": before})
+    flash(f"Deleted {summary}{span}. This is recorded in the audit log.", "success")
+    return redirect(url_for("admin.data_tools"))
+
+
+@bp.route("/audit")
+@admin_required
+def audit_log():
+    _require_admin()
+    action = request.args.get("action") or ""
+    q = AuditLog.query
+    if action in AuditLog.LABELS:
+        q = q.filter(AuditLog.action == action)
+    entries = q.order_by(AuditLog.created_at.desc()).limit(500).all()
+    return render_template("admin/audit.html", entries=entries, action=action, labels=AuditLog.LABELS)

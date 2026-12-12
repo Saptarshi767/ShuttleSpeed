@@ -7,7 +7,7 @@ from sqlalchemy import or_
 from .. import billing, payments
 from ..extensions import db
 from ..importers import clean_vehicle, split_route, to_float, to_int
-from ..models import (VENDOR_TYPES, Fine, Payment, Route, Trip, Vehicle, get_rules, get_settings, tds_rate,
+from ..models import (VENDOR_TYPES, Fine, Payment, Route, Trip, Vehicle, audit, get_rules, get_settings, tds_rate,
                       vendor_names, vendor_vehicles)
 from ..reports import build_period, resolve_range
 from ..security import admin_required, normalize_email, normalize_phone
@@ -175,6 +175,9 @@ def _vehicle_form(vehicle: Vehicle, is_new: bool):
 def vehicle_delete(vehicle_id: int):
     vehicle = db.session.get(Vehicle, vehicle_id) or abort(404)
     db.session.delete(vehicle)
+    audit("vehicle_delete", f"Deleted vehicle {vehicle.number}",
+          {"vehicle": vehicle.number, "status": vehicle.payment_status, "fixed": vehicle.fixed_amount,
+           "vendor": vehicle.fleet_partner}, commit=False)
     db.session.commit()
     flash(f"Vehicle {vehicle.number} removed from configuration. Its trips are kept and will use default rules.", "info")
     return redirect(url_for("fleet.vehicles"))
@@ -194,6 +197,7 @@ def vehicle_bulk_delete():
                                 Fine.cancelled_at.is_(None)).count()
     for v in vehicles:
         db.session.delete(v)
+    audit("vehicle_delete", f"Deleted {len(numbers)} vehicles in bulk", {"vehicles": numbers}, commit=False)
     db.session.commit()
     shown = ", ".join(numbers[:8]) + (f" and {len(numbers) - 8} more" if len(numbers) > 8 else "")
     flash(f"Deleted {len(numbers)} vehicle{'s' if len(numbers) != 1 else ''}: {shown}. Their trips and payments are kept"
@@ -319,6 +323,7 @@ def route_edit(route_id: int):
 def route_delete(route_id: int):
     route = db.session.get(Route, route_id) or abort(404)
     db.session.delete(route)
+    audit("route_delete", f"Deleted route {route.name}", {"route": route.name, "code": route.code}, commit=False)
     db.session.commit()
     flash(f"Route {route.name} deleted. Trips keep their route name.", "info")
     return redirect(url_for("fleet.routes"))

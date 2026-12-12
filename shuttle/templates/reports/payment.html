@@ -28,7 +28,10 @@
         <option value="trips" {{ 'selected' if view == 'trips' }}>Trips and rule</option>
         <option value="passengers" {{ 'selected' if view == 'passengers' }}>Passengers</option>
       </select></div>
-    <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+    <div class="filter-actions">
+      <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+      {% if q or status or vendor %}<a class="btn btn-quiet btn-sm" href="{{ url_for('main.payment_report', **range_args) }}">Clear</a>{% endif %}
+    </div>
   </form>
 
   <div class="inline-stats">

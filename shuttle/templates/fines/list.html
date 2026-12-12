@@ -18,7 +18,10 @@
           <option value="cancelled" {{ 'selected' if show == 'cancelled' }}>Cancelled</option>
           <option value="all" {{ 'selected' if show == 'all' }}>Everything</option>
         </select></div>
-      <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+      <div class="filter-actions">
+        <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+        {% if q or vendor or show != 'outstanding' %}<a class="btn btn-quiet btn-sm" href="{{ url_for('fines.fines') }}">Clear</a>{% endif %}
+      </div>
     </form>
     <div class="inline-stats"><span><b>{{ outstanding_count }}</b> fine{{ 's' if outstanding_count != 1 }} waiting to be deducted</span><span>Total <b class="neg">{{ money(outstanding_total, 2) }}</b></span></div>
     {% if fines %}

@@ -85,6 +85,53 @@ class User(UserMixin, db.Model):
         return f"{self.id}:{self.password_hash[-16:]}"
 
 
+class AuditLog(db.Model):
+    """Who did what to the data: deletions, voids, data wipes and refused attempts.
+    The user's name and email are copied in, so entries survive the user being removed."""
+    __tablename__ = "audit_logs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow, index=True)
+    user_id = db.Column(db.Integer, nullable=True)
+    user_name = db.Column(db.String(120), nullable=True)
+    user_email = db.Column(db.String(255), nullable=True)
+    action = db.Column(db.String(40), nullable=False, index=True)
+    summary = db.Column(db.String(500), nullable=False)
+    details = db.Column(db.Text, nullable=True)     # JSON
+    ip = db.Column(db.String(64), nullable=True)
+
+    LABELS = {
+        "data_delete": "Data deleted",
+        "data_delete_refused": "Data deletion refused",
+        "data_backup": "Backup downloaded",
+        "trip_delete": "Trip deleted",
+        "vehicle_delete": "Vehicle deleted",
+        "route_delete": "Route deleted",
+        "payment_void": "Payment voided",
+        "fine_cancel": "Fine cancelled",
+        "access_denied": "Access refused",
+    }
+
+    @property
+    def label(self) -> str:
+        return self.LABELS.get(self.action, self.action)
+
+
+def audit(action: str, summary: str, details: dict | None = None, commit: bool = True) -> None:
+    """Record an audit entry for the signed-in user (call inside a request)."""
+    import json
+    from flask import has_request_context, request
+    from flask_login import current_user
+    user = current_user if has_request_context() and current_user.is_authenticated else None
+    db.session.add(AuditLog(
+        user_id=user.id if user else None, user_name=user.name if user else None,
+        user_email=user.email if user else None, action=action, summary=summary[:500],
+        details=json.dumps(details, default=str) if details else None,
+        ip=(request.remote_addr if has_request_context() else None)))
+    if commit:
+        db.session.commit()
+
+
 class Role(db.Model):
     """A set of permissions (rbac.PERMISSIONS keys, comma separated). User.role holds Role.key.
     The built-in "admin" role always has every permission; its stored list is ignored."""

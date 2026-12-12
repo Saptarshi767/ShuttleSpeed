@@ -14,7 +14,10 @@
         <option value="void" {{ 'selected' if show == 'void' }}>Voided only</option>
         <option value="all" {{ 'selected' if show == 'all' }}>Everything</option>
       </select></div>
-    <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+    <div class="filter-actions">
+      <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+      {% if q or vendor or show != 'active' %}<a class="btn btn-quiet btn-sm" href="{{ url_for('payments.history') }}">Clear</a>{% endif %}
+    </div>
   </form>
   {% if payments %}
   <div class="inline-stats"><span><b>{{ payments|length }}</b> shown</span><span>Gross <b>{{ money(totals.gross, 2) }}</b></span><span>Fines <b class="neg">{{ money(totals.fines, 2) }}</b></span><span>TDS <b>{{ money(totals.tds, 2) }}</b></span><span>Net paid <b class="pos">{{ money(total, 2) }}</b></span></div>

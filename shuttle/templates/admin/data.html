@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% from "_macros.html" import icon %}
+{% block title %}Delete data{% endblock %}
+{% block heading %}Delete data{% endblock %}
+{% block lede %}Permanently remove business data, for example to start over or to clear a wrong week. Only administrators can open this page, and every deletion needs your password.{% endblock %}
+{% block actions %}<a class="btn btn-secondary" href="{{ url_for('admin.audit_log') }}">Audit log</a>{% endblock %}
+{% block content %}
+{% set has_range = start or end %}
+<div class="split split-wide-left">
+  <div class="data-steps">
+    <section class="panel" aria-labelledby="s1-h">
+      <div class="panel-head"><h2 id="s1-h"><span class="step-no">1</span> Back up first</h2></div>
+      <div class="panel-body data-backup">
+        <p>Download everything as an Excel file (one sheet per table) before you delete. Deleted data cannot be brought back from inside the app.</p>
+        <a class="btn btn-secondary" href="{{ url_for('admin.data_backup') }}">Download backup</a>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="range-h">
+      <div class="panel-head"><h2 id="range-h"><span class="step-no">2</span> Trips: all dates or some</h2>
+        <span class="note">{% if has_range %}Only trips {% if start %}from {{ start.strftime('%d %b %Y') }}{% endif %}{% if end %} to {{ end.strftime('%d %b %Y') }}{% endif %}{% else %}All dates{% endif %}</span></div>
+      <form class="filters" method="get" action="{{ url_for('admin.data_tools') }}">
+        <div class="field"><label for="r-from">From</label><input class="input input-sm" type="date" id="r-from" name="from" value="{{ start.isoformat() if start else '' }}"></div>
+        <div class="field"><label for="r-to">To</label><input class="input input-sm" type="date" id="r-to" name="to" value="{{ end.isoformat() if end else '' }}"></div>
+        <button class="btn btn-secondary btn-sm" type="submit">Count trips</button>
+        {% if has_range %}<a class="btn btn-quiet btn-sm" href="{{ url_for('admin.data_tools') }}">All dates</a>{% endif %}
+      </form>
+    </section>
+
+    <form class="panel danger-panel" method="post" action="{{ url_for('admin.data_delete') }}" novalidate
+          id="wipe-form" aria-labelledby="s3-h">
+      <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+      {% if start %}<input type="hidden" name="from" value="{{ start.isoformat() }}">{% endif %}
+      {% if end %}<input type="hidden" name="to" value="{{ end.isoformat() }}">{% endif %}
+      <div class="panel-head"><h2 id="s3-h"><span class="step-no">3</span> Choose what to delete</h2>
+        <button class="btn btn-quiet btn-sm end" type="button" data-wipe-all>Tick everything</button></div>
+      <fieldset class="wipe-list">
+        <legend class="sr-only">Data to delete</legend>
+        {% for key, label, desc in scopes %}
+        {% set n = counts[key] %}
+        <label class="wipe-item">
+          <input type="checkbox" name="scope_{{ key }}" value="1" data-label="{{ label }}" data-count="{{ n }}">
+          <span><b>{{ label }}</b>{% if key == 'trips' and has_range %} <span class="tag tag-plain">selected dates</span>{% endif %}<span class="sub">{{ desc }}</span></span>
+          <span class="num strong">{{ n|inr }}</span>
+        </label>
+        {% endfor %}
+      </fieldset>
+      <div class="panel-body">
+        <h2 class="section-title">4 · Confirm it is you</h2>
+        <div class="fields">
+          <div class="field"><label for="password">Your password</label>
+            <div class="with-suffix">
+              <input class="input" id="password" name="password" type="password" autocomplete="current-password" required>
+              <button class="icon-btn" type="button" data-toggle-password="password" aria-label="Show password" aria-pressed="false">{{ icon("eye", 18) }}</button>
+            </div></div>
+          <div class="field"><label for="confirm">Type <span class="code">{{ confirm_word }}</span> to confirm</label>
+            <input class="input" id="confirm" name="confirm" autocomplete="off" autocapitalize="characters" spellcheck="false" required></div>
+        </div>
+        <p class="hint wipe-hint">Signed in as {{ current_user.email }}. The deletion, its counts and your name are written to the audit log.</p>
+      </div>
+      <div class="panel-foot">
+        <span class="start muted">This cannot be undone.</span>
+        <button class="btn btn-danger" type="submit" data-wipe-submit data-word="{{ confirm_word }}">Delete selected data permanently</button>
+      </div>
+    </form>
+  </div>
+
+  <aside class="aside-notes" aria-labelledby="kept-h">
+    <h2 class="section-title" id="kept-h">Always kept</h2>
+    <ul class="kept-list">
+      <li>Users, roles and permissions</li>
+      <li>Payment rules, Saturday slab, TDS slab and billing email</li>
+      <li>Fine reasons</li>
+      <li>The audit log</li>
+    </ul>
+    <div class="aside-block">
+      <h2 class="section-title">On file now</h2>
+      <dl class="ledger">
+        {% for key, label, _ in scopes %}<div><dt>{{ label }}</dt><span class="leader"></span><dd>{{ all_counts[key]|inr }}</dd></div>{% endfor %}
+      </dl>
+      <p class="muted">After deleting, upload the vehicle, trip and Time Wise files again on <a href="{{ url_for('trips.uploads') }}">Upload files</a>.</p>
+    </div>
+    {% if recent %}
+    <div class="aside-block">
+      <h2 class="section-title">Recent</h2>
+      <ul class="recent-audit">
+        {% for e in recent %}
+        <li><span class="tag {{ 'tag-danger' if e.action == 'data_delete' else ('tag-capacity' if e.action == 'data_delete_refused' else 'tag-plain') }}">{{ e.label }}</span>
+          <span class="sub">{{ e.created_at|ist }} IST · {{ e.user_name or 'Unknown' }}</span><span class="sub">{{ e.summary }}</span></li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

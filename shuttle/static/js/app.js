@@ -209,6 +209,34 @@
   if (all) all.addEventListener("change", function () { boxes.forEach(function (b) { b.checked = all.checked; }); refresh(); });
   boxes.forEach(function (b) { b.addEventListener("change", refresh); });
   if (boxes.length) refresh();
+  // ---- Delete data: tick everything, and a final dialog that lists exactly what goes ----
+  var wipe = document.getElementById("wipe-form");
+  if (wipe) {
+    var wipeAll = document.querySelector("[data-wipe-all]");
+    if (wipeAll) wipeAll.addEventListener("click", function () {
+      var boxes = wipe.querySelectorAll("input[type=checkbox][name^=scope_]");
+      var anyOff = Array.prototype.some.call(boxes, function (b) { return !b.checked; });
+      boxes.forEach(function (b) { b.checked = anyOff; });
+    });
+    // capture phase: runs before the one-submit guard, and a cancelled try must not count as a send
+    wipe.addEventListener("submit", function (e) {
+      var stop = function () { e.preventDefault(); e.stopImmediatePropagation(); };
+      var picked = Array.prototype.filter.call(wipe.querySelectorAll("input[name^=scope_]"), function (b) { return b.checked; });
+      var btn = wipe.querySelector("[data-wipe-submit]");
+      var word = btn ? btn.getAttribute("data-word") : "DELETE";
+      var typed = (wipe.querySelector("#confirm") || {}).value || "";
+      var pw = (wipe.querySelector("#password") || {}).value || "";
+      if (!picked.length || !pw || typed.trim() !== word) {
+        stop();
+        window.alert(!picked.length ? "Tick what to delete first." : (!pw ? "Enter your password." : "Type " + word + " in capitals to confirm."));
+        return;
+      }
+      var lines = picked.map(function (b) { return "  \u2022 " + Number(b.getAttribute("data-count")).toLocaleString("en-IN") + " " + b.getAttribute("data-label").toLowerCase(); });
+      if (!window.confirm("This permanently deletes:\n\n" + lines.join("\n") + "\n\nIt cannot be undone. Delete now?")) { stop(); return; }
+      if (btn) { btn.textContent = "Deleting\u2026"; btn.setAttribute("aria-busy", "true"); setTimeout(function () { btn.disabled = true; }, 0); }
+    }, true);
+  }
+
   // roles page: tick or clear a whole role column
   document.querySelectorAll("[data-perm-all]").forEach(function (btn) {
     btn.addEventListener("click", function () {

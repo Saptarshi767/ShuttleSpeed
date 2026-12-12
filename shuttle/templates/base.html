@@ -29,21 +29,27 @@
     {# each tab is shown only if the user's role includes its permission (rbac.py) #}
     {% set cu = current_user %}
     <nav class="nav-links">
-      {% if cu.can('view_dashboard') or cu.can('view_report') or cu.can('view_trips') or cu.can('view_payments') or cu.can('view_fines') %}
+      {# grouped by task: check the money, pay the vendors, keep the data up to date, run the app #}
+      {% if cu.can('view_dashboard') or cu.can('view_report') or cu.can('view_trips') %}
       <div class="nav-group">
         <div class="nav-group-label">Settlement</div>
         {% if cu.can('view_dashboard') %}{{ nav_link(ep == 'main.dashboard', url_for('main.dashboard'), 'This period') }}{% endif %}
         {% if cu.can('view_report') %}{{ nav_link(ep in ('main.payment_report', 'main.vehicle_statement'), url_for('main.payment_report'), 'Payment report') }}{% endif %}
         {% if cu.can('view_trips') %}{{ nav_link(ep.startswith('trips.') and not ep.startswith('trips.upload'), url_for('trips.ledger'), 'Trip ledger') }}{% endif %}
+      </div>
+      {% endif %}
+      {% if cu.can('view_vehicles') or cu.can('view_payments') or cu.can('view_fines') %}
+      <div class="nav-group">
+        <div class="nav-group-label">Pay vendors</div>
+        {% if cu.can('view_vehicles') %}{{ nav_link(ep.startswith('fleet.vehicle'), url_for('fleet.vehicles'), 'Vehicles') }}{% endif %}
         {% if cu.can('view_payments') %}{{ nav_link(ep.startswith('payments.'), url_for('payments.history'), 'Payments') }}{% endif %}
         {% if cu.can('view_fines') %}{{ nav_link(ep in ('fines.fines',), url_for('fines.fines'), 'Fines imposed') }}{% endif %}
       </div>
       {% endif %}
-      {% if cu.can('upload_files') or cu.can('view_vehicles') or cu.can('view_routes') %}
+      {% if cu.can('upload_files') or cu.can('view_routes') %}
       <div class="nav-group">
         <div class="nav-group-label">Data</div>
         {% if cu.can('upload_files') %}{{ nav_link(ep.startswith('trips.upload'), url_for('trips.uploads'), 'Upload files') }}{% endif %}
-        {% if cu.can('view_vehicles') %}{{ nav_link(ep.startswith('fleet.vehicle'), url_for('fleet.vehicles'), 'Vehicles') }}{% endif %}
         {% if cu.can('view_routes') %}{{ nav_link(ep.startswith('fleet.route'), url_for('fleet.routes'), 'Routes') }}{% endif %}
       </div>
       {% endif %}
@@ -52,7 +58,11 @@
         <div class="nav-group-label">Administration</div>
         {% if cu.can('payment_rules') %}{{ nav_link(ep == 'admin.settings', url_for('admin.settings'), 'Payment rules') }}{% endif %}
         {% if cu.can('fine_reasons') %}{{ nav_link(ep == 'fines.reasons', url_for('fines.reasons'), 'Fine reasons') }}{% endif %}
-        {% if cu.is_admin %}{{ nav_link(ep.startswith('admin.user') or ep == 'admin.roles', url_for('admin.users'), 'Users and access') }}{% endif %}
+        {% if cu.is_admin %}
+        {{ nav_link(ep.startswith('admin.user') or ep == 'admin.roles', url_for('admin.users'), 'Users and access') }}
+        {{ nav_link(ep == 'admin.audit_log', url_for('admin.audit_log'), 'Audit log') }}
+        <a class="nav-danger" href="{{ url_for('admin.data_tools') }}" {% if ep == 'admin.data_tools' %}aria-current="page"{% endif %}>Delete data</a>
+        {% endif %}
       </div>
       {% endif %}
     </nav>

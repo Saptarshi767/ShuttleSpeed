@@ -1,18 +1,19 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, money, status_badge, empty_state, range_form, vendor_select %}
+{% from "_macros.html" import icon, money, status_badge, empty_state, vendor_select %}
 {% set range_args = {'from': period.start.isoformat(), 'to': period.end.isoformat(), 'vendor': vendor or None} %}
 {% block title %}Vehicles{% endblock %}
 {% block heading %}Vehicles{% endblock %}
-{% block lede %}{{ counts['FIXED'] }} paid fixed, {{ counts['CAPACITY'] }} paid by capacity. Fixed vehicles get ₹{{ settings.fixed_amount_min|inr }}–₹{{ settings.fixed_amount_max|inr }} a day for two trips (₹{{ settings.default_fixed_amount|inr }} if not set) and ₹{{ settings.middle_trip_rate }} per passenger on the rest; on Saturdays the fixed amount is ₹{{ settings.saturday_fixed_min|inr }}–₹{{ settings.saturday_fixed_max|inr }} (₹{{ settings.saturday_fixed_amount|inr }} if not set). Capacity vehicles get ₹{{ settings.capacity_vehicle_rate }} per passenger on every trip.{% endblock %}
+{% block lede %}{{ counts['FIXED'] }} paid fixed and {{ counts['CAPACITY'] }} paid by capacity. Payout, paid and pending are for {{ period.start.strftime('%d %b') }} – {{ period.end.strftime('%d %b %Y') }}.{% if current_user.can('payment_rules') %} Rates and cut-offs are on <a href="{{ url_for('admin.settings') }}">Payment rules</a>.{% endif %}{% endblock %}
 {% block actions %}
-{{ range_form(period, 'fleet.vehicles', {'q': q, 'status': status, 'vendor': vendor}) }}
 {% if current_user.can('upload_files') %}<a class="btn btn-secondary" href="{{ url_for('trips.uploads') }}#vehicles">Import from Excel</a>{% endif %}
 {% if current_user.can('edit_vehicles') %}<a class="btn btn-primary" href="{{ url_for('fleet.vehicle_new') }}">Add a vehicle</a>{% endif %}
 {% endblock %}
 {% block content %}
 <section class="panel" aria-label="Vehicle list">
   <form class="filters" method="get">
-    <div class="field grow"><label for="q">Search</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="q" name="q" value="{{ q }}" placeholder="Number, route or fleet partner" autocomplete="off"></div></div>
+    <div class="field"><label for="v-from">From</label><input class="input input-sm" type="date" id="v-from" name="from" value="{{ period.start.isoformat() }}"></div>
+    <div class="field"><label for="v-to">To</label><input class="input input-sm" type="date" id="v-to" name="to" value="{{ period.end.isoformat() }}"></div>
+    <div class="field grow"><label for="q">Search</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="q" name="q" value="{{ q }}" placeholder="Number, route or vendor" autocomplete="off"></div></div>
     <div class="field"><span class="label" id="status-label">Paid as</span>
       <div class="segmented" role="group" aria-labelledby="status-label">
         <a href="{{ url_for('fleet.vehicles', q=q, **range_args) }}" {% if not status %}aria-current="true"{% endif %}>All<small>{{ counts['all'] }}</small></a>
@@ -22,8 +23,10 @@
     </div>
     {{ vendor_select(vendors, vendor) }}
     {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
-    <input type="hidden" name="from" value="{{ period.start.isoformat() }}"><input type="hidden" name="to" value="{{ period.end.isoformat() }}">
-    <button class="btn btn-secondary btn-sm" type="submit">Search</button>
+    <div class="filter-actions">
+      <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
+      {% if q or status or vendor %}<a class="btn btn-quiet btn-sm" href="{{ url_for('fleet.vehicles', **{'from': period.start.isoformat(), 'to': period.end.isoformat()}) }}">Clear</a>{% endif %}
+    </div>
   </form>
 
   {% set can_edit, can_delete = current_user.can('edit_vehicles'), current_user.can('delete_vehicles') %}
@@ -60,7 +63,7 @@
     {% endif %}
   {% else %}
   <div class="table-scroll">
-    <table class="table">
+    <table class="table vehicles-table">
       <thead>
         <tr>
           {% if can_bulk %}<th scope="col" style="width: 40px"><input type="checkbox" id="select-all" aria-label="Select all vehicles shown"></th>{% endif %}
