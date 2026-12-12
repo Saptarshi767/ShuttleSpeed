@@ -388,7 +388,8 @@ def send_invoice(payment: Payment) -> str:
         payment.email_error = f"Mail is not set up. Saved to instance/outbox/{payment.invoice_no}.eml"
         db.session.commit()
         return payment.email_status
-    msg = _message(payment, cfg["from"], cfg.get("cc") or None)
+    from .emails import vendor_sender
+    msg = _message(payment, vendor_sender(cfg), cfg.get("cc") or None)
     try:
         mailer.send(msg, cfg)
     except mailer.MailError as exc:

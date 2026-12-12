@@ -6,7 +6,7 @@ from sqlalchemy import or_
 
 from .. import billing, payments
 from ..extensions import db
-from ..importers import clean_vehicle, split_route, to_float, to_int
+from ..importers import clean_vehicle, split_route, to_float, to_int, to_time
 from ..models import (VENDOR_TYPES, Fine, Payment, Route, Trip, Vehicle, audit, get_rules, get_settings, tds_rate,
                       vendor_names, vendor_vehicles)
 from ..reports import build_period, resolve_range
@@ -92,17 +92,30 @@ def _vehicle_from_form(vehicle: Vehicle, form) -> list[str]:
     vendor_type = form.get("vendor_type") or "INDIVIDUAL"
     if vendor_type not in VENDOR_TYPES:
         errors.append("Choose the vendor type.")
+    rules = get_rules()
     sat_raw = (form.get("saturday_fixed_amount") or "").strip()
     sat = to_float(sat_raw) if sat_raw else None
     if sat_raw:
-        rules = get_rules()
         if sat is None or not rules.saturday_fixed_min <= sat <= rules.saturday_fixed_max:
             errors.append(f"Saturday fixed amount must be between \u20b9{rules.saturday_fixed_min:,.0f} "
                           f"and \u20b9{rules.saturday_fixed_max:,.0f}.")
+    # this vehicle's own fixed-pair cut-offs; blank = the Payment rules times
+    cutoffs = {}
+    for key, label in (("morning_cutoff", "First trip must start by"), ("evening_cutoff", "Last trip must start after")):
+        raw = (form.get(key) or "").strip()
+        cutoffs[key] = to_time(raw) if raw else None
+        if raw and cutoffs[key] is None:
+            errors.append(f"{label}: enter a time such as 10:30, or leave it blank.")
+    morning = cutoffs["morning_cutoff"] or rules.morning_cutoff
+    evening = cutoffs["evening_cutoff"] or rules.evening_cutoff
+    if (cutoffs["morning_cutoff"] or cutoffs["evening_cutoff"]) and morning >= evening:
+        errors.append(f"The first trip's cut-off ({morning:%H:%M}) must be earlier than the last trip's ({evening:%H:%M}).")
     if errors:
         return errors
     vehicle.vendor_type = vendor_type
     vehicle.saturday_fixed_amount = sat
+    vehicle.morning_cutoff = cutoffs["morning_cutoff"]
+    vehicle.evening_cutoff = cutoffs["evening_cutoff"]
     vehicle.vendor_email = email
     vehicle.vendor_phone = phone
     vehicle.number = number

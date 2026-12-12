@@ -47,13 +47,15 @@
       </fieldset>
 
       <fieldset class="fields fieldset-gap" id="tds">
-        <legend class="section-title">TDS slab and billing email</legend>
+        <legend class="section-title">TDS slab and vendor emails</legend>
         <div class="field"><label for="tds_individual">TDS for individuals</label><div class="money-input"><input class="input" id="tds_individual" name="tds_individual" value="{{ s.tds_individual }}" inputmode="decimal"><span>%</span></div></div>
         <div class="field"><label for="tds_partnership">TDS for partnerships</label><div class="money-input"><input class="input" id="tds_partnership" name="tds_partnership" value="{{ s.tds_partnership }}" inputmode="decimal"><span>%</span></div></div>
         <div class="field"><label for="tds_proprietorship">TDS for proprietorships</label><div class="money-input"><input class="input" id="tds_proprietorship" name="tds_proprietorship" value="{{ s.tds_proprietorship }}" inputmode="decimal"><span>%</span></div>
           <div class="hint">Each vehicle's vendor type picks the rate. TDS is taken on the gross billing, before fines, and rounded to the rupee.</div></div>
         <div class="field"><label for="billing_email">Billing email</label><input class="input" id="billing_email" name="billing_email" type="email" value="{{ s.billing_email }}" placeholder="accounts@shuttlespeed.com" autocomplete="off">
           <div class="hint">Shown on billing and fine emails, copied on them, and used for vendor replies.</div></div>
+        <div class="field"><label for="invoice_sender">Send invoices from</label><input class="input" id="invoice_sender" name="invoice_sender" type="email" value="{{ s.invoice_sender }}" placeholder="noreply.payments@shuttlespeed.in" autocomplete="off" aria-describedby="is-hint">
+          <div class="hint" id="is-hint">Invoices and fine notices go out from this address{% if mail.ready %}; blank uses {{ mail.sender }}{% endif %}. Your mail service must accept it as a sender (in Brevo: Senders, with the domain authenticated). Send a test from the Email box after saving.</div></div>
       </fieldset>
     </div>
     <div class="panel-foot"><span class="start muted">Applies to every report straight away.</span><button class="btn btn-primary" type="submit">Save rules</button></div>
@@ -72,7 +74,13 @@
     <div class="aside-block" id="mail">
       <h2 class="section-title">Email</h2>
       {% if mail.ready %}
-      <p>Invoices and sign-in / password reset codes are sent from <b>{{ mail.sender }}</b> through {{ mail.host }}.</p>
+      <p>Invoices and fine notices are sent from <b>{{ vendor_from }}</b>, sign-in and password reset codes from <b>{{ mail.sender }}</b>, through {{ mail.host }}.</p>
+      {% if current_user.email %}
+      <form method="post" action="{{ url_for('admin.mail_test') }}">
+        <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+        <button class="btn btn-secondary btn-sm" type="submit">Send a test email to {{ current_user.email }}</button>
+      </form>
+      {% endif %}
       {% else %}
       <p><span class="tag tag-capacity">Not set up</span> Invoices are saved to <span class="code">instance\outbox</span> instead of being sent, and sign-in / password reset codes cannot be emailed.</p>
       <p class="muted">To send them, create this file on the computer running the app (on a hosted deploy, put the same JSON in the <span class="code">SHUTTLE_MAIL_JSON</span> environment variable). Keep it out of shared folders, as it holds the mail password:</p>

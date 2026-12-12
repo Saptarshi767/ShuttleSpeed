@@ -83,6 +83,7 @@ ENDPOINTS: dict[str, str | tuple[str, str]] = {
     "fleet.route_edit": ("view_routes", "edit_routes"),
     "fleet.route_delete": "delete_routes",
     "admin.settings": "payment_rules",
+    "admin.mail_test": "payment_rules",
 }
 # only the admin role, never grantable: whoever manages access could otherwise give themselves anything
 ADMIN_ONLY = {"admin.users", "admin.user_new", "admin.user_edit", "admin.roles",

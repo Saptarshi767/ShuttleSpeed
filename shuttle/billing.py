@@ -13,6 +13,9 @@ Business rules (per vehicle, per day):
     (default 15:30). An evening trip up to 15:30 is capacity-wise.
   - If the fixed pair does not qualify, the whole day is capacity-wise
     (or, if configured, half the fixed amount is paid for the single qualifying trip).
+  - A vehicle can have its own morning and/or evening cut-off (VehicleTerms), for a route
+    whose first trip is scheduled later than the usual cut-off (e.g. a 10:30 start). Its
+    own times replace the Payment rules times for that vehicle only.
 * Payment status CAPACITY
   - Every trip is paid per passenger at the vehicle rate (default Rs 75).
 * Trips marked as excluded ("No Payment") are ignored before the rules are applied.
@@ -97,6 +100,9 @@ class VehicleTerms:
     seat_rate: float | None = None
     capacity: int | None = None
     saturday_fixed_amount: float | None = None
+    # this vehicle's own cut-offs for the fixed pair; None = the Payment rules times
+    morning_cutoff: time | None = None
+    evening_cutoff: time | None = None
 
 
 @dataclass(frozen=True)
@@ -216,7 +222,12 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
             )
 
     mode, note = MODE_NONE, "No billable trips"
-    morning_cut, evening_cut = fmt_time(rules.morning_cutoff), fmt_time(rules.evening_cutoff)
+    # the vehicle's own cut-offs win over the Payment rules ones; the reasons say which applied
+    own_morning, own_evening = terms.morning_cutoff is not None, terms.evening_cutoff is not None
+    morning_cutoff = terms.morning_cutoff if own_morning else rules.morning_cutoff
+    evening_cutoff = terms.evening_cutoff if own_evening else rules.evening_cutoff
+    morning_cut = fmt_time(morning_cutoff) + (" (this vehicle)" if own_morning else "")
+    evening_cut = fmt_time(evening_cutoff) + (" (this vehicle)" if own_evening else "")
 
     if billable and terms.payment_status == CAPACITY:
         rate = terms.seat_rate if terms.seat_rate is not None else rules.capacity_vehicle_rate
@@ -232,8 +243,8 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
         rate = terms.seat_rate if terms.seat_rate is not None else rules.middle_trip_rate
         sat = "Saturday " if saturday else ""
         first, last = billable[0], billable[-1]
-        morning = first if first.start <= rules.morning_cutoff else None
-        evening = last if (last is not morning and last.start > rules.evening_cutoff) else None
+        morning = first if first.start <= morning_cutoff else None
+        evening = last if (last is not morning and last.start > evening_cutoff) else None
         half = round(fixed / 2, 2)
 
         if morning is not None and evening is not None:
@@ -257,9 +268,9 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
             if len(billable) == 1:
                 reasons.append("only one trip on the day")
             else:
-                if first.start > rules.morning_cutoff:
+                if first.start > morning_cutoff:
                     reasons.append(f"first trip {fmt_time(first.start)} is after {morning_cut}")
-                if last.start <= rules.evening_cutoff:
+                if last.start <= evening_cutoff:
                     reasons.append(f"last trip {fmt_time(last.start)} is up to {evening_cut}")
             why = "; ".join(reasons) or "no fixed pair"
             anchor = morning or evening
@@ -279,9 +290,9 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
                     continue
                 if len(billable) == 1:
                     reason = "Single trip day"
-                elif trip is first and trip.start > rules.morning_cutoff:
+                elif trip is first and trip.start > morning_cutoff:
                     reason = f"After {morning_cut} start"
-                elif trip is last and trip.start <= rules.evening_cutoff:
+                elif trip is last and trip.start <= evening_cutoff:
                     reason = f"Evening trip up to {evening_cut}"
                 else:
                     reason = "No fixed pair"

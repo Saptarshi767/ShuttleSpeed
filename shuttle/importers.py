@@ -559,6 +559,9 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
         "remark": table.col("remark", "remarks"),
         "vtype": table.col("vendor type", "vendor category", "constitution", "firm type"),
         "sat": table.col("saturday fixed amount", "saturday amount", "saturday fixed", "saturday"),
+        # optional: this vehicle's own fixed-pair cut-offs (blank = Payment rules times)
+        "first_by": table.col("first trip by", "first trip must start by", "morning cut off", "morning cutoff"),
+        "last_after": table.col("last trip after", "last trip must start after", "evening cut off", "evening cutoff"),
     }
     from .security import normalize_email, normalize_phone
     g = Table.get
@@ -572,7 +575,14 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
         result.rows_read += 1
         item = rows.setdefault(number, {"capacity": None, "routes": Counter(), "status": None,
                                         "fixed": None, "rate": None, "partner": None, "remark": None,
-                                        "email": None, "phone": None, "vtype": None, "sat": None})
+                                        "email": None, "phone": None, "vtype": None, "sat": None,
+                                        "first_by": None, "last_after": None})
+        for key, label in (("first_by", "first trip by"), ("last_after", "last trip after")):
+            raw_time = g(row, c[key])
+            if item[key] is None and raw_time not in (None, ""):
+                item[key] = to_time(raw_time)
+                if item[key] is None:
+                    result.note(f"{number}: {label} \u201c{raw_time}\u201d is not a time such as 10:30 and was skipped")
         if item["sat"] is None:
             sat = to_float(g(row, c["sat"]))
             if sat is not None:
@@ -646,6 +656,10 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
             vehicle.remark = item["remark"]
         if item["sat"] is not None:
             vehicle.saturday_fixed_amount = item["sat"]
+        if item["first_by"] is not None:
+            vehicle.morning_cutoff = item["first_by"]
+        if item["last_after"] is not None:
+            vehicle.evening_cutoff = item["last_after"]
         if item["vtype"]:
             vehicle.vendor_type = item["vtype"]
         elif not vehicle.vendor_type:
@@ -680,9 +694,9 @@ TEMPLATES = {
                 ["T0001", "COMPLETED", 1, 87]),
     "vehicles": (["Vehicle Number", "Seat Capacity", "Route Name", "Payment Status", "Fixed Amount",
                   "Saturday Fixed Amount", "Per Passenger Rate", "Vendor Name", "Vendor Email", "Vendor Phone",
-                  "Vendor Type", "Remark"],
+                  "Vendor Type", "First Trip By", "Last Trip After", "Remark"],
                  ["WB19J1839", 25, "Kadampukur-Joka", "Fixed", 3500, 2500, "", "Royal Travels",
-                  "accounts@royaltravels.example", "9800000000", "Proprietorship", ""]),
+                  "accounts@royaltravels.example", "9800000000", "Proprietorship", "", "", ""]),
 }
 
 

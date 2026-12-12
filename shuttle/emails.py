@@ -43,6 +43,16 @@ def _headers(msg: EmailMessage, sender: str, to_name: str | None, to_email: str,
     msg["Message-ID"] = make_msgid(domain="shuttle.local")
 
 
+def vendor_sender(cfg: dict) -> str:
+    """From address of vendor emails (invoices and fine notices): "Send invoices from" on
+    Payment rules when set, else the mail settings' sender, which also sends sign-in codes."""
+    s = get_settings()
+    address = (s.get("invoice_sender") or "").strip()
+    if not address:
+        return cfg["from"]
+    return formataddr((f"{s.get('company_name') or 'ShuttleSpeed'} Payments", address))
+
+
 def billing_subject(payment: Payment) -> str:
     from . import format_inr
     period = f"{payment.period_start:%d %b} - {payment.period_end:%d %b %Y}"
@@ -94,7 +104,7 @@ def send_fine_notice(fine: Fine) -> str:
         fine.email_error = f"Mail is not set up. Saved to instance/outbox/fine-{fine.id}.eml"
     else:
         try:
-            mailer.send(fine_message(fine, vehicle, cfg["from"], cfg.get("cc") or None), cfg)
+            mailer.send(fine_message(fine, vehicle, vendor_sender(cfg), cfg.get("cc") or None), cfg)
         except mailer.MailError as exc:
             fine.email_status, fine.email_error = "failed", str(exc)[:400]
         else:

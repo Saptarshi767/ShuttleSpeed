@@ -253,6 +253,10 @@ class Vehicle(db.Model):
     vendor_type = db.Column(db.String(20), nullable=False, default="INDIVIDUAL")
     # fixed amount on Saturdays; None = the Saturday default. Always kept inside the Saturday slab.
     saturday_fixed_amount = db.Column(db.Float, nullable=True)
+    # this vehicle's own fixed-pair cut-offs (e.g. a route whose first trip is at 10:30);
+    # None = the Payment rules times
+    morning_cutoff = db.Column(db.Time, nullable=True)
+    evening_cutoff = db.Column(db.Time, nullable=True)
     remark = db.Column(db.Text, nullable=True)
     active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
@@ -273,6 +277,8 @@ class Vehicle(db.Model):
             seat_rate=self.seat_rate,
             capacity=self.capacity,
             saturday_fixed_amount=self.saturday_fixed_amount,
+            morning_cutoff=self.morning_cutoff,
+            evening_cutoff=self.evening_cutoff,
         )
 
 
@@ -440,7 +446,7 @@ def upgrade_schema() -> None:
     added = {
         "vehicles": (("vendor_email", "VARCHAR(255)"), ("vendor_phone", "VARCHAR(20)"),
                      ("vendor_type", "VARCHAR(20) NOT NULL DEFAULT 'INDIVIDUAL'"),
-                     ("saturday_fixed_amount", "FLOAT")),
+                     ("saturday_fixed_amount", "FLOAT"), ("morning_cutoff", "TIME"), ("evening_cutoff", "TIME")),
         "users": (("must_change_password", "BOOLEAN NOT NULL DEFAULT FALSE"),),
         "payments": (("gross_amount", "FLOAT"), ("fine_amount", "FLOAT NOT NULL DEFAULT 0"),
                      ("vendor_type", "VARCHAR(20)"), ("tds_rate", "FLOAT NOT NULL DEFAULT 0"),
@@ -477,6 +483,8 @@ DEFAULT_SETTINGS = {
     "tds_proprietorship": "1",
     # accounts contact shown in vendor emails, used as Reply-To and copied on them
     "billing_email": "",
+    # From address of vendor emails (invoices, fine notices); blank = the mail settings' sender
+    "invoice_sender": "",
 }
 
 DEFAULT_FINE_REASONS = [

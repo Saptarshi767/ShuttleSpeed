@@ -86,6 +86,12 @@ def _validate_settings(form) -> tuple[dict, list[str]]:
         errors.append("Enter a valid billing email address, or leave it empty.")
     else:
         values["billing_email"] = billing_email
+    sender_raw = (form.get("invoice_sender") or "").strip()
+    sender = normalize_email(sender_raw) if sender_raw else ""
+    if sender_raw and not sender:
+        errors.append("Enter a valid address to send invoices from, e.g. noreply.payments@shuttlespeed.in, or leave it empty.")
+    else:
+        values["invoice_sender"] = sender
     if not errors and float(values["fixed_amount_min"]) > float(values["fixed_amount_max"]):
         errors.append("Usual fixed minimum cannot be above the maximum.")
     if not errors and values["morning_cutoff"] >= values["evening_cutoff"]:
@@ -141,9 +147,51 @@ def settings():
             **{f"sim_time_{i}": t for i, (t, _) in enumerate(DEFAULT_SIM)},
             **{f"sim_pax_{i}": p for i, (_, p) in enumerate(DEFAULT_SIM)},
         })
+    from .. import emails, mailer
+    cfg = mailer.config()
     return render_template("settings.html", s=get_settings(), rules=get_rules(), mail=payments.mail_status(),
+                           vendor_from=emails.vendor_sender(cfg) if cfg else None,
                            sim_terms=sim_terms, sim_rows=sim_rows, sim_result=sim_result,
                            sim_form=request.form if request.form.get("action") == "simulate" else {})
+
+
+@bp.route("/settings/test-email", methods=["POST"])
+@admin_required
+def mail_test():
+    """Send a short email from the vendor-email sender to the signed-in user, to check that the
+    mail service accepts that sender before any invoice depends on it."""
+    from email.message import EmailMessage
+    from email.utils import formataddr, make_msgid
+
+    from .. import emails, mailer
+    back = redirect(url_for("admin.settings") + "#mail")
+    cfg = mailer.config()
+    if cfg is None:
+        flash("Email is not set up on this server, so nothing could be sent.", "error")
+        return back
+    if not current_user.email:
+        flash("Your account has no email address to send the test to.", "error")
+        return back
+    s = get_settings()
+    company = s.get("company_name") or "ShuttleSpeed"
+    sender = emails.vendor_sender(cfg)
+    msg = EmailMessage()
+    msg["Subject"] = f"Test email: {company} invoices and fine notices"
+    msg["From"] = sender
+    msg["To"] = formataddr((current_user.name or "", current_user.email))
+    if s.get("billing_email"):
+        msg["Reply-To"] = s["billing_email"]
+    msg["Message-ID"] = make_msgid(domain="shuttle.local")
+    msg.set_content(f"This is a test from {company} accounts.\n\nInvoices and fine notices to vendors are sent from "
+                    f"{sender}.\nIf this arrived, vendors will get their emails from that address."
+                    + (f"\nTheir replies go to {s['billing_email']}." if s.get("billing_email") else "") + "\n")
+    try:
+        mailer.send(msg, cfg)
+    except mailer.MailError as exc:
+        flash(f"The test email could not be sent from {sender}: {exc}", "error")
+    else:
+        flash(f"Test email sent from {sender} to {current_user.email}. Check that inbox, and the spam folder.", "success")
+    return back
 
 
 # --------------------------------------------------------------------------- users
@@ -276,7 +324,8 @@ def data_delete():
         return refuse("bad dates", "Check the trip dates: use From on or before To.")
     if not current_user.check_password(password):
         login_throttle.fail(throttle_key)
-        return refuse("wrong password", "That password is not right. Nothing was deleted.")
+        return refuse("wrong password", "That password is not right: use the one you sign in with"
+                      + (f" as {current_user.email}" if current_user.email else "") + ". Nothing was deleted.")
     if typed != datatools.CONFIRM_WORD:
         return refuse("confirmation word missing",
                       f"Type {datatools.CONFIRM_WORD} in capitals to confirm. Nothing was deleted.")
