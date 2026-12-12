@@ -75,7 +75,7 @@
           <td class="strong mono-num c-time">{{ trip.trip_time.strftime('%H:%M') }}</td>
           <td class="c-trip"><span class="code">{{ trip.trip_code }}</span><span class="sub">{{ trip.route_name or 'No route' }}</span></td>
           {% set pax = billing.passenger_count(trip.seats_booked, trip.paid_passengers, period.rules.basis) %}
-          <td class="num c-pax" data-label="Passengers">{{ pax }}{% if trip.seat_capacity %}<span class="muted"> / {{ trip.seat_capacity }}</span>{% endif %}{% if pax != trip.seats_booked %}<span class="sub" title="Seats booked in the trip file">{{ trip.seats_booked }} booked</span>{% endif %}</td>
+          <td class="num c-pax" data-label="Passengers">{{ pax }}{% if trip.seat_capacity %}<span class="muted"> / {{ trip.seat_capacity }}</span>{% endif %}{% if pax != trip.seats_booked %}<span class="sub" title="Seats booked in the trip file">{{ trip.seats_booked }} booked</span>{% elif line and not trip.excluded and trip.paid_passengers is none and period.rules.basis == billing.BASIS_PAID_PASSENGERS %}<span class="sub pax-missing" title="No actual passenger count yet, so this trip is paid on seats booked. Upload the Time Wise file.">no Time Wise count</span>{% endif %}</td>
           {% if period.has_revenue %}<td class="num c-rev" data-label="Revenue">{{ money(trip.revenue) }}</td>{% endif %}
           <td class="priced c-priced">{{ category_badge(line) }}{% if not line %}<span class="sub">{{ trip.status|capitalize }}: status is not billable</span>{% else %}<span class="sub">{{ line.reason }}</span>{% endif %}{% if trip.remark %}<span class="sub">Note: {{ trip.remark }}</span>{% endif %}</td>
           <td class="num c-amount">

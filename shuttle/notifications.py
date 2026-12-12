@@ -1,7 +1,10 @@
 """The bell at the top right of every page: what needs someone's attention.
 
-Three kinds, each shown only to roles that can open the page it links to:
+Four kinds, each shown only to roles that can open the page it links to:
 
+* Passenger counts missing (upload_files): billable trips on unpaid days with no actual
+  passenger count from a revenue (Time Wise) file, so they are paid on seats booked. Only
+  when Payment rules count actual passengers.
 * Payment on hold (view_trips): trips marked "No payment" on vehicle-days that are not paid
   yet. Once a day is paid it is settled, so its excluded trips stop showing here.
 * Fines imposed (view_fines): fines waiting to be deducted from the vehicle's next payment.
@@ -20,10 +23,11 @@ from flask_login import current_user
 from sqlalchemy import and_, exists, func, or_
 from sqlalchemy.exc import SQLAlchemyError
 
+from . import billing
 from .extensions import db
-from .models import Fine, Payment, PaymentDay, Trip, Vehicle
+from .models import Fine, Payment, PaymentDay, Trip, Vehicle, billable_statuses, get_rules
 
-SHOW = 3  # entries listed per kind (keeps all three kinds in view); the kind's link opens the full list
+SHOW = 3  # entries listed per kind (keeps every kind in view); the kind's link opens the full list
 
 
 @dataclass
@@ -43,6 +47,7 @@ class Group:
     link_text: str
     count: int
     items: list[Item] = field(default_factory=list)
+    more: bool = True   # the link opens the full list of these items, so it says how many there are
 
 
 @dataclass
@@ -69,12 +74,54 @@ def _n(count: int, one: str, many: str) -> str:
     return f"{count:,} {one if count == 1 else many}"
 
 
+def _settled():
+    """True for a trip whose vehicle-day is covered by a payment that is not void."""
+    return exists().where(and_(PaymentDay.payment_id == Payment.id, Payment.voided_at.is_(None),
+                               PaymentDay.vehicle_number == Trip.vehicle_number,
+                               PaymentDay.day == Trip.trip_date)).correlate(Trip)
+
+
+def missing_count_filter() -> tuple | None:
+    """Filter for trips that are paid on seats booked because no revenue (Time Wise) file has
+    given their actual passengers: billable, not marked No payment, on a day not paid yet. None
+    when Payment rules don't count actual passengers, so there is nothing to warn about."""
+    if get_rules().basis != billing.BASIS_PAID_PASSENGERS:
+        return None
+    statuses = sorted(billable_statuses())
+    if not statuses:
+        return None
+    return (Trip.paid_passengers.is_(None), Trip.excluded.is_(False), func.upper(Trip.status).in_(statuses),
+            ~_settled())
+
+
+def _missing_counts() -> Group | None:
+    missing = missing_count_filter()
+    if missing is None:
+        return None
+    count = Trip.query.filter(*missing).count()
+    if not count:
+        return None
+    first, last = db.session.query(func.min(Trip.trip_date), func.max(Trip.trip_date)).filter(*missing).one()
+    days = db.session.query(Trip.vehicle_number, Trip.trip_date).filter(*missing).distinct().count()
+    latest = (db.session.query(Trip.vehicle_number, Trip.trip_date, func.count(Trip.id)).filter(*missing)
+              .group_by(Trip.vehicle_number, Trip.trip_date)
+              .order_by(Trip.trip_date.desc(), Trip.vehicle_number).limit(SHOW).all())
+    span = f"{first:%d %b}" if first == last else f"{first:%d %b} to {last:%d %b}"
+    one = count == 1
+    return Group(
+        key="counts", title="Passenger counts missing",
+        summary=f"{_n(count, 'trip', 'trips')} on {_n(days, 'vehicle-day', 'vehicle-days')} {'has' if one else 'have'} "
+                f"no actual passenger count, so {'it is' if one else 'they are'} paid on seats booked. "
+                f"Upload the Time Wise file for {span}.",
+        href=url_for("trips.uploads") + "#revenue", link_text="Upload the Time Wise file", count=count, more=False,
+        items=[Item(plate=number, detail=f"{day:%a %d %b} · {_n(n, 'trip', 'trips')} on seats booked",
+                    href=url_for("trips.ledger", vehicle=number, **{"from": day.isoformat(), "to": day.isoformat()}))
+               for number, day, n in latest],
+    )
+
+
 def _holds() -> Group | None:
-    # a trip's vehicle-day is settled once a payment that is not void covers it
-    settled = exists().where(and_(PaymentDay.payment_id == Payment.id, Payment.voided_at.is_(None),
-                                  PaymentDay.vehicle_number == Trip.vehicle_number,
-                                  PaymentDay.day == Trip.trip_date)).correlate(Trip)
-    on_hold = (Trip.excluded.is_(True), ~settled)
+    on_hold = (Trip.excluded.is_(True), ~_settled())
     count = Trip.query.filter(*on_hold).count()
     if not count:
         return None
@@ -133,7 +180,8 @@ def _missing_email() -> Group | None:
     )
 
 
-KINDS = (("view_trips", _holds, "trips on payment hold"),
+KINDS = (("upload_files", _missing_counts, "trips without an actual passenger count"),
+         ("view_trips", _holds, "trips on payment hold"),
          ("view_fines", _fines, "fines waiting to be deducted"),
          ("view_vehicles", _missing_email, "vehicles without a vendor email"))
 

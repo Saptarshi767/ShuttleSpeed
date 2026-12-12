@@ -4,7 +4,7 @@
 {% set args = {'from': period.start.isoformat(), 'to': period.end.isoformat(), 'q': q, 'status': status or '', 'vendor': vendor or ''} %}
 {% block title %}Payment report{% endblock %}
 {% block heading %}Payment report{% endblock %}
-{% block lede %}Vehicle by day, {{ period.start.strftime('%d %b') }} – {{ period.end.strftime('%d %b %Y') }}. The Excel file has the same figures plus a trip-by-trip audit sheet.{% endblock %}
+{% block lede %}Vehicle by day, {{ period.start.strftime('%d %b') }} – {{ period.end.strftime('%d %b %Y') }}. The Excel file has the same figures with vendor names, plus a vendor summary and a trip-by-trip audit sheet.{% endblock %}
 {% block actions %}
 <button class="btn btn-secondary" type="button" data-print>Print</button>
 <a class="btn btn-primary" href="{{ url_for('main.payment_export', **args) }}">Download Excel</a>
@@ -62,6 +62,7 @@
       {% for s in period.vehicles %}
         <tr>
           <th scope="row" class="pin"><a class="row-link plate" href="{{ url_for('main.vehicle_statement', number=s.number, **range_args) }}">{{ s.number }}</a>
+            {% if s.vendor %}<span class="sub vendor-name">{{ s.vendor }}</span>{% endif %}
             <span class="sub">{{ (s.vehicle.payment_status|title if s.vehicle else 'Not configured') }}{% if s.vehicle and s.vehicle.capacity %} · {{ s.vehicle.capacity }} seats{% endif %}</span></th>
           {% for d in period.date_list %}
             {% set c = s.days.get(d) %}

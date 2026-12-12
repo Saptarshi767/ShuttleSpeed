@@ -12,6 +12,15 @@
   {{ empty_state("Nothing pending", "Every priced day for " ~ number ~ " in these dates is already paid, or has no payable trips.", url_for('payments.history', q=number), "See payments for " ~ number) }}
 </section>
 {% else %}
+{% if no_count %}
+<div class="msg msg-warning pay-warning" role="alert">
+  <b>Check</b>
+  {% set one = no_count|length == 1 %}
+  <span>{{ no_count|length }} trip{{ '' if one else 's' }} in this payment {{ 'has' if one else 'have' }} no actual passenger count yet, so {{ 'it is' if one else 'they are' }} priced on seats booked from the Trip Wise file
+    ({% for d in no_count_days %}{{ d.strftime('%a %d %b') }}{{ ', ' if not loop.last }}{% endfor %}).
+    Upload the Time Wise file for {{ 'that day' if no_count_days|length == 1 else 'those days' }} before paying{% if current_user.can('upload_files') %} on <a href="{{ url_for('trips.uploads') }}#revenue">Upload files</a>{% endif %}, or pay now if seats booked are right.</span>
+</div>
+{% endif %}
 <div class="split split-wide-left">
   <section class="panel" aria-labelledby="days-h">
     <div class="panel-head"><h2 id="days-h">What this payment covers</h2><span class="note">{{ lines|length }} day{{ 's' if lines|length != 1 }}</span></div>
@@ -36,7 +45,8 @@
     </div>
   </section>
 
-  <form method="post" class="panel" data-busy="Recording payment…" novalidate data-pay-net data-gross="{{ s.gross }}" data-tds="{{ s.tds }}">
+  <form method="post" class="panel" data-busy="Recording payment…" novalidate data-pay-net data-gross="{{ s.gross }}" data-tds="{{ s.tds }}"
+        {% if no_count %}data-confirm="{{ no_count|length }} trip{{ 's are' if no_count|length != 1 else ' is' }} priced on seats booked, not actual passengers, because the Time Wise file for {{ 'that day' if no_count_days|length == 1 else 'those days' }} isn't uploaded. Record this payment anyway?"{% endif %}>
     <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
     <input type="hidden" name="vehicle" value="{{ number }}">
     <input type="hidden" name="from" value="{{ period.start.isoformat() }}">

@@ -7,6 +7,7 @@ import io
 from flask import Blueprint, abort, flash, redirect, render_template, request, send_file, url_for
 from flask_login import current_user, login_required
 
+from .. import billing
 from .. import payments as pay
 from ..extensions import db
 from ..importers import clean_vehicle, to_date
@@ -113,9 +114,14 @@ def new():
         abort(404)
     fines = pay.outstanding_fines(number)
     settlement = pay.settle(sum(c.total for c in lines), fines, vehicle.vendor_type if vehicle else None)
+    # trips priced on seats booked because no revenue (Time Wise) file has given their actual count
+    no_count = []
+    if period.rules.basis == billing.BASIS_PAID_PASSENGERS:
+        no_count = [t for c in lines for t in c.trips if not t.excluded and t.paid_passengers is None]
     return render_template("payments/new.html", number=number, period=period, vehicle=vehicle, lines=lines,
                            total=settlement.gross, s=settlement, mail=pay.mail_status(),
-                           today=local_today())
+                           today=local_today(), no_count=no_count,
+                           no_count_days=sorted({t.trip_date for t in no_count}))
 
 
 @bp.route("/payments/<int:payment_id>")

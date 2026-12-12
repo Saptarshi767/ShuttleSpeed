@@ -127,7 +127,8 @@
 
   // ---- busy state while a form uploads ----
   document.querySelectorAll("form[data-busy]").forEach(function (form) {
-    form.addEventListener("submit", function () {
+    form.addEventListener("submit", function (e) {
+      if (e.defaultPrevented) return;          // e.g. the "Record anyway?" confirm was cancelled
       var btn = form.querySelector("button[type=submit]");
       if (!btn) return;
       btn.setAttribute("aria-busy", "true");

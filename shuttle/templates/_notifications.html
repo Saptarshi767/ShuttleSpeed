@@ -18,7 +18,7 @@
         <li><a href="{{ it.href }}"><span class="plate">{{ it.plate }}</span><span class="notify-detail">{{ it.detail }}</span>{% if it.amount is not none %}<span class="notify-amount">{{ money(it.amount) }}</span>{% endif %}</a></li>
         {% endfor %}
       </ul>
-      <a class="notify-more" href="{{ grp.href }}">{{ grp.link_text }}{% if grp.count > grp.items|length %}, all {{ grp.count|inr }}{% endif %}</a>
+      <a class="notify-more" href="{{ grp.href }}">{{ grp.link_text }}{% if grp.more and grp.count > grp.items|length %}, all {{ grp.count|inr }}{% endif %}</a>
     </section>
     {% else %}
     <div class="notify-empty">

@@ -90,7 +90,7 @@
             <td class="code">{{ trip.trip_code }}</td>
             <td>{{ trip.route_name or '—' }}</td>
             {% set pax = billing.passenger_count(trip.seats_booked, trip.paid_passengers, period.rules.basis) %}
-            <td class="num">{{ pax }}{% if trip.seat_capacity %}<span class="muted"> / {{ trip.seat_capacity }}</span>{% endif %}{% if pax != trip.seats_booked %}<span class="sub" title="Seats booked in the trip file">{{ trip.seats_booked }} booked</span>{% endif %}</td>
+            <td class="num">{{ pax }}{% if trip.seat_capacity %}<span class="muted"> / {{ trip.seat_capacity }}</span>{% endif %}{% if pax != trip.seats_booked %}<span class="sub" title="Seats booked in the trip file">{{ trip.seats_booked }} booked</span>{% elif line and not trip.excluded and trip.paid_passengers is none and period.rules.basis == billing.BASIS_PAID_PASSENGERS %}<span class="sub pax-missing" title="No actual passenger count yet, so this trip is paid on seats booked. Upload the Time Wise file.">no Time Wise count</span>{% endif %}</td>
             <td>{{ category_badge(line) }}</td>
             <td class="muted">{{ line.reason if line else '' }}</td>
             <td class="num strong amount">{{ money(line.amount, 2) if line else '—' }}</td>

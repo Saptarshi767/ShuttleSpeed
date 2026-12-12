@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import io
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 
@@ -49,6 +49,18 @@ class VehicleSummary:
     @property
     def margin(self) -> float:
         return round(self.revenue - self.total, 2)
+
+    @property
+    def vendor(self) -> str:
+        """Vendor name from the Vehicles page; for a vehicle not set up there, the fleet partner
+        its trips name in the trip file. Empty when neither is known."""
+        if self.vehicle is not None and self.vehicle.fleet_partner:
+            return self.vehicle.fleet_partner
+        partners = Counter(t.fleet_partner for c in self.days.values() for t in c.trips if t.fleet_partner)
+        return partners.most_common(1)[0][0] if partners else ""
+
+
+NO_VENDOR = "No vendor name"
 
 
 @dataclass
@@ -245,6 +257,34 @@ def _style_range(ws, row, first_col, last_col, fill=None, font=None):
             cell.font = font
 
 
+def vendor_sheet(wb, period: Period) -> None:
+    """'Vendor Summary' sheet: trips, passengers and payout per vendor, alphabetical, with the
+    vehicles each vendor's figures come from. Vehicles without a vendor name are grouped last."""
+    groups: dict[str, list[VehicleSummary]] = defaultdict(list)
+    for s in period.vehicles:
+        groups[s.vendor or NO_VENDOR].append(s)
+    sheet = wb.create_sheet("Vendor Summary")
+    cols = ["Vendor Name", "Vehicles", "Trips", "Passengers", "Fixed", "Capacity-wise", "Payout", "Revenue",
+            "Vehicle Numbers"]
+    sheet.append(cols)
+    _style_range(sheet, 1, 1, len(cols), HEADER_FILL, WHITE_BOLD)
+    for name in sorted(groups, key=lambda n: (n == NO_VENDOR, n.lower())):
+        rows = groups[name]
+        sheet.append([name, len(rows), sum(s.trips for s in rows), sum(s.passengers for s in rows),
+                      round(sum(s.fixed for s in rows), 2), round(sum(s.capacity for s in rows), 2),
+                      round(sum(s.total for s in rows), 2), round(sum(s.revenue for s in rows), 2),
+                      ", ".join(s.number for s in rows)])
+    t = period.totals
+    sheet.append(["TOTAL", len(period.vehicles), t.trips, t.passengers, t.fixed, t.capacity, t.total, t.revenue, None])
+    _style_range(sheet, sheet.max_row, 1, len(cols), TOTAL_FILL, BOLD)
+    for r in range(2, sheet.max_row + 1):
+        for c in (5, 6, 7, 8):
+            sheet.cell(row=r, column=c).number_format = MONEY
+    for letter, width in zip("ABCDEFGHI", (30, 10, 10, 12, 14, 14, 14, 14, 60)):
+        sheet.column_dimensions[letter].width = width
+    sheet.freeze_panes = "B2"
+
+
 def export_workbook(period: Period) -> io.BytesIO:
     wb = openpyxl.Workbook()
     dates = period.date_list
@@ -252,7 +292,7 @@ def export_workbook(period: Period) -> io.BytesIO:
     # Sheet 1: vehicle x date payment summary (mirrors the "Raw File" layout)
     ws = wb.active
     ws.title = "Payment Summary"
-    fixed_cols = ["Vehicle Number", "Capacity", "Payment Status", "Fixed Amount", "Route"]
+    fixed_cols = ["Vehicle Number", "Vendor Name", "Capacity", "Payment Status", "Fixed Amount", "Route"]
     per_day = ["Trips", "Passengers", "Fixed", "Capacity-wise", "Payout"]
     for i, name in enumerate(fixed_cols, start=1):
         ws.cell(row=1, column=i, value=name)
@@ -274,7 +314,7 @@ def export_workbook(period: Period) -> io.BytesIO:
     row = 3
     for s in period.vehicles:
         v = s.vehicle
-        values = [s.number, v.capacity if v else None, v.status_label if v else "Not configured",
+        values = [s.number, s.vendor or None, v.capacity if v else None, v.status_label if v else "Not configured",
                   (v.fixed_amount if v and v.fixed_amount is not None else period.rules.default_fixed_amount)
                   if (not v or v.payment_status == billing.FIXED) else None,
                   v.route_name if v else None]
@@ -290,7 +330,7 @@ def export_workbook(period: Period) -> io.BytesIO:
         _style_range(ws, row, 1, last_col)
         row += 1
 
-    totals = ["TOTAL", None, None, None, None]
+    totals = ["TOTAL"] + [None] * (len(fixed_cols) - 1)
     for b in period.dates:
         totals += [b.trips, b.passengers, b.fixed, b.capacity, b.total]
     t = period.totals
@@ -298,37 +338,42 @@ def export_workbook(period: Period) -> io.BytesIO:
     ws.append(totals)
     _style_range(ws, row, 1, last_col, TOTAL_FILL, BOLD)
 
+    fixed_amount_col = fixed_cols.index("Fixed Amount") + 1
     for r in range(3, row + 1):
-        ws.cell(row=r, column=4).number_format = MONEY
+        ws.cell(row=r, column=fixed_amount_col).number_format = MONEY
         for k in range(len(dates) + 1):
             base = len(fixed_cols) + 1 + k * len(per_day)
             for off in (2, 3, 4):
                 ws.cell(row=r, column=base + off).number_format = MONEY
-    ws.column_dimensions["A"].width = 14
-    ws.column_dimensions["C"].width = 14
-    ws.column_dimensions["D"].width = 13
-    ws.column_dimensions["E"].width = 34
+    for letter, width in zip("ABCDEF", (14, 26, 9, 14, 13, 34)):
+        ws.column_dimensions[letter].width = width
     for c in range(len(fixed_cols) + 1, last_col + 1):
         ws.column_dimensions[get_column_letter(c)].width = 12
-    ws.freeze_panes = "F3"
+    ws.freeze_panes = f"{get_column_letter(len(fixed_cols) + 1)}3"
+
+    # Sheet 2: one row per vendor, with the vehicles it covers
+    vendor_sheet(wb, period)
 
     # Sheet 2: trip audit
     audit = wb.create_sheet("Trip Audit")
-    head = ["Date", "Vehicle", "Trip ID", "Start", "Route", "Status", "Seat Capacity", "Seats Booked (trip file)",
-            "Actual Passengers (revenue file)", "Billed Units", "Category", "Rate", "Amount", "Revenue", "Rule Applied", "Remark"]
+    head = ["Date", "Vehicle", "Vendor Name", "Trip ID", "Start", "Route", "Status", "Seat Capacity",
+            "Seats Booked (trip file)", "Actual Passengers (revenue file)", "Billed Units", "Category", "Rate", "Amount",
+            "Revenue", "Rule Applied", "Remark"]
     audit.append(head)
     _style_range(audit, 1, 1, len(head), HEADER_FILL, WHITE_BOLD)
+    vendors = {s.number: s.vendor or None for s in period.vehicles}
     for (number, day), calc in sorted(period.days.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         for trip in sorted(calc.trips, key=lambda t: t.trip_time):
             line = period.lines[trip.id]
-            audit.append([day, number, trip.trip_code, trip.trip_time.strftime("%H:%M"), trip.route_name,
-                          trip.status, trip.seat_capacity, trip.seats_booked, trip.paid_passengers, line.units,
-                          line.label, line.rate, line.amount, trip.revenue, line.reason, trip.remark])
+            audit.append([day, number, vendors.get(number), trip.trip_code, trip.trip_time.strftime("%H:%M"),
+                          trip.route_name, trip.status, trip.seat_capacity, trip.seats_booked, trip.paid_passengers,
+                          line.units, line.label, line.rate, line.amount, trip.revenue, line.reason, trip.remark])
+    money_cols = [head.index(name) + 1 for name in ("Rate", "Amount", "Revenue")]
     for r in range(2, audit.max_row + 1):
         audit.cell(row=r, column=1).number_format = "dd-mm-yyyy"
-        for c in (12, 13, 14):
+        for c in money_cols:
             audit.cell(row=r, column=c).number_format = MONEY
-    for i, w in enumerate([12, 13, 10, 8, 34, 12, 8, 8, 8, 8, 16, 10, 12, 12, 70, 30], start=1):
+    for i, w in enumerate([12, 13, 24, 10, 8, 34, 12, 8, 8, 8, 8, 16, 10, 12, 12, 70, 30], start=1):
         audit.column_dimensions[get_column_letter(i)].width = w
     audit.freeze_panes = "A2"
     audit.auto_filter.ref = f"A1:{get_column_letter(len(head))}{audit.max_row}"
