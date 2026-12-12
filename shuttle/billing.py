@@ -9,9 +9,8 @@ Business rules (per vehicle, per day):
     (default Rs 70 per passenger).
   - The morning trip only qualifies for the fixed amount if it starts at or before
     the morning cut-off (default 10:00). After 10:00 it is capacity-wise.
-  - The evening trip only qualifies if it starts at or after the evening cut-off
-    (default 15:30). An evening trip starting before 15:30 is capacity-wise. (The original
-    rule reads "last trip starting before 4 PM is capacity-wise", so the cut-off itself is fixed.)
+  - The evening trip only qualifies if it starts after the evening cut-off
+    (default 15:30). An evening trip up to 15:30 is capacity-wise.
   - If the fixed pair does not qualify, the whole day is capacity-wise
     (or, if configured, half the fixed amount is paid for the single qualifying trip).
   - A vehicle can have its own morning and/or evening cut-off (VehicleTerms), for a route
@@ -266,7 +265,7 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
         sat = "Saturday " if saturday else ""
         first, last = billable[0], billable[-1]
         morning = first if first.start <= morning_cutoff else None
-        evening = last if (last is not morning and last.start >= evening_cutoff) else None
+        evening = last if (last is not morning and last.start > evening_cutoff) else None
         half = round(fixed / 2, 2)
 
         if morning is not None and evening is not None:
@@ -276,7 +275,7 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
             )
             lines[id(evening)] = fixed_line(
                 evening, round(fixed - half, 2), CAT_FIXED_EVENING,
-                f"Evening fixed trip (starts {fmt_time(evening.start)}, at or after {evening_cut}): half of {fmt_money(fixed)}",
+                f"Evening fixed trip (starts {fmt_time(evening.start)}, after {evening_cut}): half of {fmt_money(fixed)}",
             )
             middle = [t for t in billable if t is not morning and t is not evening]
             for trip in middle:
@@ -292,8 +291,8 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
             else:
                 if first.start > morning_cutoff:
                     reasons.append(f"first trip {fmt_time(first.start)} is after {morning_cut}")
-                if last.start < evening_cutoff:
-                    reasons.append(f"last trip {fmt_time(last.start)} is before {evening_cut}")
+                if last.start <= evening_cutoff:
+                    reasons.append(f"last trip {fmt_time(last.start)} is up to {evening_cut}")
             why = "; ".join(reasons) or "no fixed pair"
             anchor = morning or evening
             if anchor is not None and rules.single_anchor_policy == POLICY_HALF_FIXED:
@@ -314,8 +313,8 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
                     reason = "Single trip day"
                 elif trip is first and trip.start > morning_cutoff:
                     reason = f"After {morning_cut} start"
-                elif trip is last and trip.start < evening_cutoff:
-                    reason = f"Evening trip before {evening_cut}"
+                elif trip is last and trip.start <= evening_cutoff:
+                    reason = f"Evening trip up to {evening_cut}"
                 else:
                     reason = "No fixed pair"
                 lines[id(trip)] = capacity_line(trip, rate, reason)

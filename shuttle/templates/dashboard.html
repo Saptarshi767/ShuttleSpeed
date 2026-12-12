@@ -100,7 +100,7 @@
         </tbody>
       </table>
       {% if mode_counts['CAPACITY_DAY'] %}
-      <p class="muted small-note">Capacity days are worth a look: a first trip after {{ period.rules.morning_cutoff.strftime('%H:%M') }} or a last trip before {{ period.rules.evening_cutoff.strftime('%H:%M') }} loses the fixed amount. <a href="{{ url_for('trips.ledger', category='capacity', **range_args) }}">See capacity-wise trips</a></p>
+      <p class="muted small-note">Capacity days are worth a look: a first trip after {{ period.rules.morning_cutoff.strftime('%H:%M') }} or a last trip by {{ period.rules.evening_cutoff.strftime('%H:%M') }} loses the fixed amount. <a href="{{ url_for('trips.ledger', category='capacity', **range_args) }}">See capacity-wise trips</a></p>
       {% endif %}
     </div>
   </section>

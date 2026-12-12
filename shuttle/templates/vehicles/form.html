@@ -55,13 +55,13 @@
         {% set rules_m, rules_e = rules.morning_cutoff.strftime('%H:%M'), rules.evening_cutoff.strftime('%H:%M') %}
         <div class="field wide" data-show-fixed>
           <p class="section-sub">Own fixed-trip times <span class="muted">(optional)</span></p>
-          <p class="hint">Payment rules give the fixed amount to a first trip that starts by <b>{{ rules_m }}</b> and a last trip that starts at or after <b>{{ rules_e }}</b>. Only fill these in for a route whose trips fall outside that, to widen it for this vehicle. They can never make the fixed amount harder to get.{% if usual %} On file (latest {{ usual.days }} day{{ 's' if usual.days != 1 }}): first trips start at <b>{{ usual.first }}</b>, last trips at <b>{{ usual.last }}</b>.{% endif %}</p>
+          <p class="hint">Payment rules give the fixed amount to a first trip that starts by <b>{{ rules_m }}</b> and a last trip that starts after <b>{{ rules_e }}</b>. Only fill these in for a route whose trips fall outside that, to widen it for this vehicle. They can never make the fixed amount harder to get.{% if usual %} On file (latest {{ usual.days }} day{{ 's' if usual.days != 1 }}): first trips start at <b>{{ usual.first }}</b>, last trips at <b>{{ usual.last }}</b>.{% endif %}</p>
         </div>
         <div class="field" data-show-fixed><label for="morning_cutoff">First trip counts as fixed if it starts by</label>
           <input class="input" id="morning_cutoff" name="morning_cutoff" type="time" value="{{ val('morning_cutoff', vehicle.morning_cutoff.strftime('%H:%M') if vehicle.morning_cutoff else none) }}" aria-describedby="mc-hint">
           <div class="hint" id="mc-hint">A time later than {{ rules_m }}, e.g. 11:00. Leave blank to use {{ rules_m }}.</div>
           {% if vehicle.morning_cutoff and not window.own_morning and not form %}<div class="hint warn">{{ vehicle.morning_cutoff.strftime('%H:%M') }} is not used: it isn't later than {{ rules_m }}. It is removed when you save.</div>{% endif %}</div>
-        <div class="field" data-show-fixed><label for="evening_cutoff">Last trip counts as fixed if it starts at or after</label>
+        <div class="field" data-show-fixed><label for="evening_cutoff">Last trip counts as fixed if it starts after</label>
           <input class="input" id="evening_cutoff" name="evening_cutoff" type="time" value="{{ val('evening_cutoff', vehicle.evening_cutoff.strftime('%H:%M') if vehicle.evening_cutoff else none) }}" aria-describedby="ec-hint">
           <div class="hint" id="ec-hint">A time earlier than {{ rules_e }}, e.g. 14:30. Leave blank to use {{ rules_e }}.</div>
           {% if vehicle.evening_cutoff and not window.own_evening and not form %}<div class="hint warn">{{ vehicle.evening_cutoff.strftime('%H:%M') }} is not used: it isn't earlier than {{ rules_e }}. It is removed when you save.</div>{% endif %}</div>
@@ -81,7 +81,7 @@
     <h2 class="section-title" id="how-h">How a fixed vehicle's day is priced</h2>
     <ol class="rule-steps">
       <li><b>Two trips</b> take the fixed amount: the first of the day and the last.</li>
-      <li>The first trip must start <b>by {{ window.morning_cutoff.strftime('%H:%M') }}</b>{% if window.own_morning %} (this vehicle){% endif %}, the last <b>at or after {{ window.evening_cutoff.strftime('%H:%M') }}</b>{% if window.own_evening %} (this vehicle){% endif %}. Otherwise {{ 'the whole day is paid per passenger' if settings.single_anchor_policy == 'CAPACITY' else 'only the trip that qualifies gets half the fixed amount' }}.</li>
+      <li>The first trip must start <b>by {{ window.morning_cutoff.strftime('%H:%M') }}</b>{% if window.own_morning %} (this vehicle){% endif %}, the last <b>after {{ window.evening_cutoff.strftime('%H:%M') }}</b>{% if window.own_evening %} (this vehicle){% endif %}. Otherwise {{ 'the whole day is paid per passenger' if settings.single_anchor_policy == 'CAPACITY' else 'only the trip that qualifies gets half the fixed amount' }}.</li>
       <li>Every trip in between is paid <b>₹{{ settings.middle_trip_rate }} per passenger</b>, unless this vehicle has its own rate.</li>
       <li>Trips marked no payment are left out before any of this is worked out.</li>
     </ol>

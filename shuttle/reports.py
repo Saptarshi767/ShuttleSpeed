@@ -407,7 +407,7 @@ def export_workbook(period: Period) -> io.BytesIO:
         ("Capacity-wise rate for middle / non-fixed trips", r.middle_trip_rate),
         ("Rate for Capacity vehicles", r.capacity_vehicle_rate),
         ("Morning fixed trip must start by", r.morning_cutoff.strftime("%H:%M")),
-        ("Evening fixed trip must start at or after", r.evening_cutoff.strftime("%H:%M")),
+        ("Evening fixed trip must start after", r.evening_cutoff.strftime("%H:%M")),
         ("Capacity-wise basis", billing.BASIS_LABELS.get(r.basis, r.basis)),
         ("If only one fixed trip qualifies", billing.POLICY_LABELS.get(r.single_anchor_policy, r.single_anchor_policy)),
         ("Generated at (IST)", local_now().strftime("%d-%m-%Y %H:%M")),
