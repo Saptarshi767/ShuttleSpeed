@@ -121,21 +121,27 @@ $env:DATABASE_URL = "<Supabase session pooler URI>"
 
 ### 4. Subdomains on your own domain
 
-With `SHUTTLE_BASE_DOMAIN=shuttlespeed.com` the app splits itself over three hosts and keeps one sign-in across them (the cookie is set on `shuttlespeed.com`):
+The app runs on `shuttlespeed.in` (registered at GoDaddy, DNS on GoDaddy's `ns07/ns08.domaincontrol.com`). `shuttlespeed.com` is a separate site; leave its DNS alone. The admin mailbox `admin@shuttlespeed.com` is unaffected.
+
+With `SHUTTLE_BASE_DOMAIN=shuttlespeed.in` the app splits itself over three hosts and keeps one sign-in across them (the cookie is set on `shuttlespeed.in`):
 
 | Host | Pages |
 |---|---|
-| `auth.shuttlespeed.com` | sign in, email code, forgot / reset password, change password, sign out |
-| `app.shuttlespeed.com` | dashboard, reports, trip ledger, payments, uploads, vehicles, routes, your account |
-| `admin.shuttlespeed.com` | payment rules, users and access |
+| `auth.shuttlespeed.in` | sign in, email code, forgot / reset password, change password, sign out |
+| `app.shuttlespeed.in` | dashboard, reports, trip ledger, payments, uploads, vehicles, routes, your account |
+| `admin.shuttlespeed.in` | payment rules, users and access |
 
-Visits to the wrong host, the bare domain or the `onrender.com` address are redirected to the right one (`/healthz` answers everywhere for Render's health check).
+Visits to the wrong host, the bare domain or the `onrender.com` address are redirected to the right one (`/healthz` answers everywhere for Render's health check). In this mode the sign-in cookies are named `shuttle_accounts` and `shuttle_accounts_remember`, so cookies set by other sites on the same parent domain can't replace them.
 
-1. In Render: service → **Settings → Custom Domains** → add `app.shuttlespeed.com`, `auth.shuttlespeed.com` and `admin.shuttlespeed.com`.
-2. At your DNS provider add a **CNAME** for each (`app`, `auth`, `admin`) pointing to `shuttlespeed-xxxx.onrender.com`. On Cloudflare, keep them **DNS only** (grey cloud) until Render shows the certificates as issued.
-3. When Render shows all three as verified, set `SHUTTLE_BASE_DOMAIN=shuttlespeed.com` in **Environment** and save (Render redeploys).
+1. In Render: service → **Settings → Custom Domains** → add `app.shuttlespeed.in`, `auth.shuttlespeed.in` and `admin.shuttlespeed.in`.
+2. In GoDaddy: **Domain Portfolio → shuttlespeed.in → DNS → Add New Record**, one **CNAME** each for `app`, `auth` and `admin`, value `shuttlespeed-42pr.onrender.com` (the service's own address). Leave the existing records (`@`, `www`, `MX`, `TXT`, `NS`) as they are.
+   - Records only count at the DNS provider the domain's **nameservers** point to (`Resolve-DnsName shuttlespeed.in -Type NS`).
+   - On Cloudflare, keep the CNAMEs **DNS only** (grey cloud) until Render shows the certificates as issued.
+3. When Render shows all three as verified, set `SHUTTLE_BASE_DOMAIN=shuttlespeed.in` in **Environment** and save (Render redeploys).
 
-If your Render workspace allows fewer custom domains, keep the admin pages on `app.`: set `SHUTTLE_SUBDOMAINS=auth=auth,*=app` and add only `app.` and `auth.`.
+Optional: to make the bare `shuttlespeed.in` open the app too, use GoDaddy's free **Forwarding** (DNS → Forwarding → Domain) to `https://app.shuttlespeed.in`. It doesn't use a Render custom-domain slot.
+
+Render's Hobby workspace includes 2 custom domains; each extra one is $0.25 a month. To stay at 2, keep the admin pages on `app.`: set `SHUTTLE_SUBDOMAINS=auth=auth,*=app` and add only `app.` and `auth.`.
 
 ### 5. Updating
 

@@ -27,5 +27,5 @@ services:
         sync: false
       - key: SHUTTLE_MAIL_JSON  # email for invoices and sign-in / reset codes; on the free plan use Brevo or Resend
         sync: false
-      - key: SHUTTLE_BASE_DOMAIN  # e.g. shuttlespeed.com once auth./app./admin. DNS records point here; empty = one host
+      - key: SHUTTLE_BASE_DOMAIN  # e.g. shuttlespeed.in once auth./app./admin. DNS records point here; empty = one host
         sync: false

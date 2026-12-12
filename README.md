@@ -131,7 +131,7 @@ Everything is optional for local use. See [`.env.example`](.env.example). The ap
 | `SHUTTLE_MAIL_CONFIG` | `~/.shuttle/mail.json` | A different path for the mail file. |
 | `SHUTTLE_ADMIN_EMAIL` | none | Creates this administrator on start-up if it doesn't exist, and closes the first-run setup page. |
 | `SHUTTLE_ADMIN_PASSWORD_HASH` | none | Werkzeug hash of the admin's starting password; it must be changed at first sign-in. Without it, use **Forgot password**. |
-| `SHUTTLE_BASE_DOMAIN` | none | e.g. `shuttlespeed.com`: serves sign-in on `auth.`, admin pages on `admin.` and the rest on `app.` (see DEPLOYMENT.md). |
+| `SHUTTLE_BASE_DOMAIN` | none | e.g. `shuttlespeed.in`: serves sign-in on `auth.`, admin pages on `admin.` and the rest on `app.` (see DEPLOYMENT.md). |
 | `SHUTTLE_SUBDOMAINS` | `auth=auth,admin=admin,*=app` | Which blueprint goes on which subdomain. |
 | `HOST`, `PORT` | `127.0.0.1`, `5000` | Address for `python app.py`. |
 | `FLASK_DEBUG` | off | `1` for auto-reload and debug pages. Local only, never on a host. |

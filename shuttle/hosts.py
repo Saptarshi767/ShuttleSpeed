@@ -1,10 +1,10 @@
 """Serve sections of the app on their own subdomains.
 
-Off unless SHUTTLE_BASE_DOMAIN is set (e.g. "shuttlespeed.com"). Then, by default:
+Off unless SHUTTLE_BASE_DOMAIN is set (e.g. "shuttlespeed.in"). Then, by default:
 
-    auth.shuttlespeed.com    sign in, email codes, forgot / reset password, sign out
-    admin.shuttlespeed.com   payment rules, users and access
-    app.shuttlespeed.com     everything else (dashboard, reports, trips, payments, data)
+    auth.shuttlespeed.in     sign in, email codes, forgot / reset password, sign out
+    admin.shuttlespeed.in    payment rules, users and access
+    app.shuttlespeed.in      everything else (dashboard, reports, trips, payments, data)
 
 SHUTTLE_SUBDOMAINS changes the split, as "blueprint=subdomain" pairs plus "*=" for the rest,
 e.g. "auth=auth,*=app" puts the admin pages on app. too (useful if the host limits how many
@@ -14,6 +14,9 @@ A request for a page on the wrong host is redirected to the right one, and links
 with the right host, so one login (a cookie set on the parent domain) works across all of them.
 Any other host (the *.onrender.com address, the bare domain) redirects to the app subdomain,
 except /healthz, which answers on every host for the platform's health check.
+
+The parent domain may also serve other sites, so in this mode the cookies get names of their
+own: a "session" cookie set on the parent domain by another site would otherwise replace ours.
 """
 from __future__ import annotations
 
@@ -23,6 +26,9 @@ from flask import Flask, redirect, request
 
 DEFAULT_SPLIT = "auth=auth,admin=admin,*=app"
 ANY_HOST_ENDPOINTS = {"static", "healthz"}
+# Cookie names used when the cookies are shared across the parent domain (see module docstring).
+SESSION_COOKIE_NAME = "shuttle_accounts"
+REMEMBER_COOKIE_NAME = "shuttle_accounts_remember"
 
 
 def _parse(raw: str) -> dict[str, str]:
@@ -72,7 +78,9 @@ def init_app(app: Flask, hostmap: HostMap | None) -> None:
     if hostmap is None:
         return
     app.config.update(SESSION_COOKIE_DOMAIN=hostmap.cookie_domain,
-                      REMEMBER_COOKIE_DOMAIN=hostmap.cookie_domain)
+                      REMEMBER_COOKIE_DOMAIN=hostmap.cookie_domain,
+                      SESSION_COOKIE_NAME=SESSION_COOKIE_NAME,
+                      REMEMBER_COOKIE_NAME=REMEMBER_COOKIE_NAME)
 
     @app.before_request
     def _route_by_host():
