@@ -1,6 +1,8 @@
 {% extends "base.html" %}
 {% from "_macros.html" import money, status_badge, category_badge, mode_badge, range_form, empty_state, day_strip, strip_legend %}
 {% set is_fixed = not vehicle or vehicle.payment_status == 'FIXED' %}
+{# the cut-offs that apply to this vehicle: its own times where they widen the Payment rules ones #}
+{% set win = billing.cutoff_window(vehicle.terms() if vehicle else none, period.rules) %}
 {% block title %}{{ number }} statement{% endblock %}
 {% block heading %}Statement for <span class="plate">{{ number }}</span>{% endblock %}
 {% block lede %}{{ period.start.strftime('%d %b') }} – {{ period.end.strftime('%d %b %Y') }}. Every trip shows the rule that priced it.{% endblock %}
@@ -29,7 +31,7 @@
       <dt>Fixed per day</dt><dd>{{ money(vehicle.fixed_amount if vehicle and vehicle.fixed_amount is not none else period.rules.default_fixed_amount) }} <span class="muted">for first + last trip</span></dd>
       <dt>Other trips</dt><dd>{{ money(vehicle.seat_rate if vehicle and vehicle.seat_rate is not none else period.rules.middle_trip_rate) }} <span class="muted">per passenger</span></dd>
       <dt>Saturday fixed</dt><dd>{{ money(period.rules.saturday_fixed(vehicle.saturday_fixed_amount if vehicle else none)) }} <span class="muted">(slab ₹{{ period.rules.saturday_fixed_min|inr }}–₹{{ period.rules.saturday_fixed_max|inr }})</span></dd>
-      <dt>Fixed only if</dt><dd>first trip by {{ period.rules.morning_cutoff.strftime('%H:%M') }}, last trip after {{ period.rules.evening_cutoff.strftime('%H:%M') }}</dd>
+      <dt>Fixed only if</dt><dd>first trip by {{ win.morning_cutoff.strftime('%H:%M') }}{% if win.own_morning %} <span class="muted">(this vehicle)</span>{% endif %}, last trip after {{ win.evening_cutoff.strftime('%H:%M') }}{% if win.own_evening %} <span class="muted">(this vehicle)</span>{% endif %}</dd>
       {% else %}
       <dt>Every trip</dt><dd>{{ money(vehicle.seat_rate if vehicle.seat_rate is not none else period.rules.capacity_vehicle_rate) }} <span class="muted">per passenger</span></dd>
       {% endif %}
@@ -57,7 +59,7 @@
   <div class="panel-head">
     <h2 id="days-h">Day by day</h2>
     {% if summary %}<span class="note">{{ summary.days|length }} day{{ 's' if summary.days|length != 1 }} with trips</span>
-    <div class="end no-print">{{ strip_legend(period.rules, is_fixed) }}</div>{% endif %}
+    <div class="end no-print">{{ strip_legend(win, is_fixed) }}</div>{% endif %}
   </div>
   {% if not summary %}
     {{ empty_state("No trips in these dates", "This vehicle is configured but has no trips between " ~ period.start.strftime('%d %b') ~ " and " ~ period.end.strftime('%d %b %Y') ~ ". Try a wider date range.") }}
@@ -76,7 +78,7 @@
         {{ money(calc.total, 2) }}
       </span>
     </div>
-    {{ day_strip(calc.result.lines, period.rules, is_fixed) }}
+    {{ day_strip(calc.result.lines, win, is_fixed) }}
     <div class="table-wrap">
       <table class="table">
         <thead><tr><th scope="col">Start</th><th scope="col">Trip</th><th scope="col">Route</th><th scope="col" class="num">Passengers</th><th scope="col">Category</th><th scope="col">Rule applied</th><th scope="col" class="num">Amount</th></tr></thead>

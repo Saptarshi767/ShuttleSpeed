@@ -14,8 +14,10 @@ Business rules (per vehicle, per day):
   - If the fixed pair does not qualify, the whole day is capacity-wise
     (or, if configured, half the fixed amount is paid for the single qualifying trip).
   - A vehicle can have its own morning and/or evening cut-off (VehicleTerms), for a route
-    whose first trip is scheduled later than the usual cut-off (e.g. a 10:30 start). Its
-    own times replace the Payment rules times for that vehicle only.
+    whose first trip is scheduled later than the usual cut-off (e.g. a 10:30 start) or whose
+    last trip leaves earlier. Own times only ever widen the window (a later morning cut-off,
+    an earlier evening one); an own time that would make the fixed pair harder to get is
+    ignored, so a vehicle never loses its fixed amount to its own setting (cutoff_window).
 * Payment status CAPACITY
   - Every trip is paid per passenger at the vehicle rate (default Rs 75).
 * Trips marked as excluded ("No Payment") are ignored before the rules are applied.
@@ -103,6 +105,26 @@ class VehicleTerms:
     # this vehicle's own cut-offs for the fixed pair; None = the Payment rules times
     morning_cutoff: time | None = None
     evening_cutoff: time | None = None
+
+
+@dataclass(frozen=True)
+class CutoffWindow:
+    """The fixed-pair cut-offs that apply to one vehicle. Same attribute names as Rules, so
+    the day-strip macros can draw either."""
+    morning_cutoff: time
+    evening_cutoff: time
+    own_morning: bool = False   # the vehicle's own (later) morning time applies
+    own_evening: bool = False   # the vehicle's own (earlier) evening time applies
+
+
+def cutoff_window(terms: "VehicleTerms | None", rules: "Rules") -> CutoffWindow:
+    """A vehicle's own times apply only where they widen the Payment rules window: a morning
+    cut-off later than the rules one, an evening cut-off earlier than the rules one."""
+    own_m = terms is not None and terms.morning_cutoff is not None and terms.morning_cutoff > rules.morning_cutoff
+    own_e = terms is not None and terms.evening_cutoff is not None and terms.evening_cutoff < rules.evening_cutoff
+    return CutoffWindow(morning_cutoff=terms.morning_cutoff if own_m else rules.morning_cutoff,
+                        evening_cutoff=terms.evening_cutoff if own_e else rules.evening_cutoff,
+                        own_morning=own_m, own_evening=own_e)
 
 
 @dataclass(frozen=True)
@@ -222,12 +244,11 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
             )
 
     mode, note = MODE_NONE, "No billable trips"
-    # the vehicle's own cut-offs win over the Payment rules ones; the reasons say which applied
-    own_morning, own_evening = terms.morning_cutoff is not None, terms.evening_cutoff is not None
-    morning_cutoff = terms.morning_cutoff if own_morning else rules.morning_cutoff
-    evening_cutoff = terms.evening_cutoff if own_evening else rules.evening_cutoff
-    morning_cut = fmt_time(morning_cutoff) + (" (this vehicle)" if own_morning else "")
-    evening_cut = fmt_time(evening_cutoff) + (" (this vehicle)" if own_evening else "")
+    # a vehicle's own cut-offs apply where they widen the Payment rules window; the reasons say which applied
+    window = cutoff_window(terms, rules)
+    morning_cutoff, evening_cutoff = window.morning_cutoff, window.evening_cutoff
+    morning_cut = fmt_time(morning_cutoff) + (" (this vehicle)" if window.own_morning else "")
+    evening_cut = fmt_time(evening_cutoff) + (" (this vehicle)" if window.own_evening else "")
 
     if billable and terms.payment_status == CAPACITY:
         rate = terms.seat_rate if terms.seat_rate is not None else rules.capacity_vehicle_rate

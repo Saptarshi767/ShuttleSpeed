@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
 from flask_login import login_required
-from sqlalchemy import or_
+from sqlalchemy import func, or_
 
 from .. import billing, payments
 from ..extensions import db
@@ -50,7 +50,7 @@ def vehicles():
         billing.CAPACITY: Vehicle.query.filter_by(payment_status=billing.CAPACITY).count(),
     }
     return render_template("vehicles/list.html", vehicles=items, stats=stats, period=period,
-                           q=q, status=status, counts=counts, settings=get_settings(),
+                           q=q, status=status, counts=counts, settings=get_settings(), rules=period.rules,
                            balances=balances, balance_total=balance_total, fines_waiting=fines_waiting,
                            vendor=vendor, vendors=vendor_names(), missing=missing)
 
@@ -99,19 +99,33 @@ def _vehicle_from_form(vehicle: Vehicle, form) -> list[str]:
         if sat is None or not rules.saturday_fixed_min <= sat <= rules.saturday_fixed_max:
             errors.append(f"Saturday fixed amount must be between \u20b9{rules.saturday_fixed_min:,.0f} "
                           f"and \u20b9{rules.saturday_fixed_max:,.0f}.")
-    # this vehicle's own fixed-pair cut-offs; blank = the Payment rules times
-    cutoffs = {}
-    for key, label in (("morning_cutoff", "First trip must start by"), ("evening_cutoff", "Last trip must start after")):
+    # this vehicle's own fixed-pair times; blank = the Payment rules times. They can only widen the
+    # window (billing.cutoff_window), so a time that would not is dropped, with a note saying why.
+    cutoffs, dropped = {}, []
+    for key, label in (("morning_cutoff", "First trip counts as fixed if it starts by"),
+                       ("evening_cutoff", "Last trip counts as fixed if it starts after")):
         raw = (form.get(key) or "").strip()
         cutoffs[key] = to_time(raw) if raw else None
         if raw and cutoffs[key] is None:
-            errors.append(f"{label}: enter a time such as 10:30, or leave it blank.")
-    morning = cutoffs["morning_cutoff"] or rules.morning_cutoff
-    evening = cutoffs["evening_cutoff"] or rules.evening_cutoff
-    if (cutoffs["morning_cutoff"] or cutoffs["evening_cutoff"]) and morning >= evening:
-        errors.append(f"The first trip's cut-off ({morning:%H:%M}) must be earlier than the last trip's ({evening:%H:%M}).")
+            errors.append(f"{label}: enter a time such as 11:00, or leave it blank.")
+    if cutoffs["morning_cutoff"] is not None and cutoffs["morning_cutoff"] <= rules.morning_cutoff:
+        dropped.append(f"first trip by {cutoffs['morning_cutoff']:%H:%M} (Payment rules already allow a first trip "
+                       f"up to {rules.morning_cutoff:%H:%M})")
+        cutoffs["morning_cutoff"] = None
+    if cutoffs["evening_cutoff"] is not None and cutoffs["evening_cutoff"] >= rules.evening_cutoff:
+        dropped.append(f"last trip after {cutoffs['evening_cutoff']:%H:%M} (Payment rules already allow a last trip "
+                       f"after {rules.evening_cutoff:%H:%M})")
+        cutoffs["evening_cutoff"] = None
+    window = billing.cutoff_window(billing.VehicleTerms(morning_cutoff=cutoffs["morning_cutoff"],
+                                                        evening_cutoff=cutoffs["evening_cutoff"]), rules)
+    if window.morning_cutoff >= window.evening_cutoff:
+        errors.append(f"The first trip's time ({window.morning_cutoff:%H:%M}) must be earlier than the last trip's "
+                      f"({window.evening_cutoff:%H:%M}).")
     if errors:
         return errors
+    if dropped:
+        flash(f"Own times not kept for {number}: {'; '.join(dropped)}. A vehicle's own times can only make "
+              "the fixed amount easier to get.", "info")
     vehicle.vendor_type = vendor_type
     vehicle.saturday_fixed_amount = sat
     vehicle.morning_cutoff = cutoffs["morning_cutoff"]
@@ -177,13 +191,34 @@ def vehicle_edit(vehicle_id: int):
     return _vehicle_form(vehicle, is_new=False)
 
 
+def _usual_times(number: str | None) -> dict | None:
+    """When this vehicle's first and last trips of the day start (latest 14 days on file), so the
+    own-time fields can be filled in against real trips."""
+    if not number:
+        return None
+    rows = (db.session.query(Trip.trip_date, func.min(Trip.trip_time), func.max(Trip.trip_time))
+            .filter(Trip.vehicle_number == number, Trip.excluded.is_(False))
+            .group_by(Trip.trip_date).order_by(Trip.trip_date.desc()).limit(14).all())
+    if not rows:
+        return None
+
+    def describe(times) -> str:
+        values = sorted({t.strftime("%H:%M") for t in times})
+        return ", ".join(values) if len(values) <= 3 else f"{values[0]} to {values[-1]}"
+
+    return {"days": len(rows), "first": describe(r[1] for r in rows), "last": describe(r[2] for r in rows)}
+
+
 def _vehicle_form(vehicle: Vehicle, is_new: bool):
     settings = get_settings()
+    rules = get_rules(settings)
     form = request.form if request.method == "POST" else None
     trip_count = 0 if is_new else Trip.query.filter_by(vehicle_number=vehicle.number).count()
     return render_template("vehicles/form.html", vehicle=vehicle, is_new=is_new, form=form,
                            routes=Route.query.order_by(Route.name).all(), settings=settings,
-                           trip_count=trip_count, vendor_types=VENDOR_TYPES,
+                           trip_count=trip_count, vendor_types=VENDOR_TYPES, rules=rules,
+                           window=billing.cutoff_window(vehicle.terms(), rules),
+                           usual=None if is_new else _usual_times(vehicle.number),
                            tds_slab={k: f"{tds_rate(k, settings):g}" for k in VENDOR_TYPES})
 
 

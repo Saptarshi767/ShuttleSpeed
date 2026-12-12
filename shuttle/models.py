@@ -348,6 +348,19 @@ class UploadLog(db.Model):
     user = db.relationship("User")
 
 
+class RevenueFigure(db.Model):
+    """Actual passengers and revenue per Trip ID from the revenue (Time Wise) files, kept so a
+    trip uploaded after its revenue file still gets its count: the upload order doesn't matter."""
+    __tablename__ = "revenue_figures"
+
+    id = db.Column(db.Integer, primary_key=True)
+    trip_code = db.Column(db.String(40), unique=True, nullable=False, index=True)
+    trip_date = db.Column(db.Date, nullable=True, index=True)
+    seats = db.Column(db.Integer, nullable=False, default=0)
+    revenue = db.Column(db.Float, nullable=True)
+    updated_at = db.Column(db.DateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+
 class Payment(db.Model):
     """A payout made to a vehicle's vendor. Amounts are a snapshot taken when it was paid."""
     __tablename__ = "payments"

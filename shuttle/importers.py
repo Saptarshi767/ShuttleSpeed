@@ -23,7 +23,7 @@ from openpyxl.styles import Font, PatternFill
 
 from . import billing
 from .extensions import db
-from .models import Route, Trip, Vehicle, get_rules
+from .models import RevenueFigure, Route, Trip, Vehicle, get_rules
 
 
 class ImportFileError(Exception):
@@ -372,6 +372,7 @@ def import_trips(filename: str, data: bytes) -> ImportResult:
                 trip.remark = remark
             result.updated += 1
 
+    _apply_revenue_figures(list(parsed), result)
     _ensure_routes(routes, result)
     _ensure_vehicles(vehicles, result)
     db.session.commit()
@@ -450,9 +451,10 @@ def import_revenue(filename: str, data: bytes) -> ImportResult:
     c_seats = table.col("seats")
     c_amount = table.col("realised revenue incl gst", "total revenue incl gst", "payment amount", "revenue")
     c_status = table.col("booking status")
+    c_date = table.col("trip date", "date")
     g = Table.get
     result = ImportResult()
-    totals: dict[str, list] = defaultdict(lambda: [0, 0.0])
+    totals: dict[str, list] = defaultdict(lambda: [0, 0.0, None])
     for row in table.rows:
         if not any(v not in (None, "") for v in row):
             continue
@@ -464,9 +466,11 @@ def import_revenue(filename: str, data: bytes) -> ImportResult:
             continue
         totals[code][0] += to_int(g(row, c_seats)) or 0
         totals[code][1] += to_float(g(row, c_amount)) or 0.0
+        totals[code][2] = totals[code][2] or to_date(g(row, c_date))
 
+    _keep_revenue_figures(totals)
     trips = _load_trips_by_code(list(totals))
-    for code, (seats, amount) in totals.items():
+    for code, (seats, amount, _) in totals.items():
         trip = trips.get(code)
         if trip is None:
             result.unmatched += 1
@@ -478,10 +482,55 @@ def import_revenue(filename: str, data: bytes) -> ImportResult:
         trip.revenue = round(amount, 2)
         trip.paid_passengers = seats
     if result.unmatched:
-        result.note(f"{result.unmatched} trip IDs in the revenue file are not in the trip ledger yet. Upload the trips file first.")
+        result.note(f"{result.unmatched} trip IDs in this file are not uploaded yet. Their passenger counts are kept "
+                    "and applied when you upload the Trip Wise file.")
     _zero_missing({t.trip_date for t in trips.values()}, {t.id for t in trips.values()}, result)
     db.session.commit()
     return result
+
+
+def _keep_revenue_figures(totals: dict[str, list]) -> None:
+    """Remember each Trip ID's actual passengers and revenue (RevenueFigure), so trips that are
+    uploaded later get them too."""
+    codes = list(totals)
+    known: dict[str, RevenueFigure] = {}
+    for i in range(0, len(codes), 500):
+        for figure in RevenueFigure.query.filter(RevenueFigure.trip_code.in_(codes[i:i + 500])):
+            known[figure.trip_code] = figure
+    for code, (seats, amount, trip_date) in totals.items():
+        figure = known.get(code)
+        if figure is None:
+            figure = RevenueFigure(trip_code=code)
+            db.session.add(figure)
+        figure.seats, figure.revenue = seats, round(amount, 2)
+        figure.trip_date = trip_date or figure.trip_date
+
+
+def _apply_revenue_figures(codes: list[str], result: ImportResult) -> None:
+    """Give just-uploaded trips the actual passengers kept from a revenue file uploaded earlier.
+    A trip on a date that file covers but with no bookings in it had no passengers (0), as in
+    _zero_missing."""
+    if not codes or RevenueFigure.query.first() is None:
+        return
+    db.session.flush()
+    figures: dict[str, RevenueFigure] = {}
+    for i in range(0, len(codes), 500):
+        for figure in RevenueFigure.query.filter(RevenueFigure.trip_code.in_(codes[i:i + 500])):
+            figures[figure.trip_code] = figure
+    covered = {d for (d,) in db.session.query(RevenueFigure.trip_date).filter(RevenueFigure.trip_date.isnot(None)).distinct()}
+    applied = zeroed = 0
+    for code, trip in _load_trips_by_code(codes).items():
+        figure = figures.get(code)
+        if figure is not None:
+            trip.paid_passengers, trip.revenue = figure.seats, figure.revenue
+            applied += 1
+        elif trip.trip_date in covered and trip.paid_passengers is None:
+            trip.paid_passengers = 0
+            zeroed += 1
+    if applied:
+        result.note(f"Actual passengers from the revenue file uploaded earlier were applied to {applied} trips.")
+    if zeroed:
+        result.note(f"{zeroed} trip{'s' if zeroed != 1 else ''} had no bookings in that revenue file and count 0 actual passengers.")
 
 
 def _zero_missing(days: set, seen: set, result: ImportResult) -> None:
@@ -583,6 +632,15 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
                 item[key] = to_time(raw_time)
                 if item[key] is None:
                     result.note(f"{number}: {label} \u201c{raw_time}\u201d is not a time such as 10:30 and was skipped")
+                    continue
+                # own times only widen the Payment rules window (billing.cutoff_window)
+                limits = get_rules()
+                stricter = (item[key] <= limits.morning_cutoff) if key == "first_by" else (item[key] >= limits.evening_cutoff)
+                if stricter:
+                    rule = limits.morning_cutoff if key == "first_by" else limits.evening_cutoff
+                    result.note(f"{number}: {label} {item[key]:%H:%M} would not widen the Payment rules time "
+                                f"({rule:%H:%M}) and was skipped")
+                    item[key] = None
         if item["sat"] is None:
             sat = to_float(g(row, c["sat"]))
             if sat is not None:

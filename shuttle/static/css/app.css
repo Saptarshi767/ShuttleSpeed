@@ -184,6 +184,8 @@ svg.icon { flex: none; vertical-align: -3px; }
 .fields .wide { grid-column: 1 / -1; }
 .field label, .field .label { display: block; font-weight: 600; font-size: 14px; color: var(--ink); margin-bottom: 6px; }
 .field .hint { color: var(--muted); font-size: var(--text-sm); margin-top: 6px; }
+.field .hint.warn { color: var(--capacity); font-weight: 600; }
+.field .section-sub { font-weight: 700; color: var(--ink); font-size: 14px; }
 .input {
   width: 100%; min-height: 40px; padding: 8px 12px;
   border: 1px solid var(--rule-strong); border-radius: var(--r);

@@ -13,7 +13,7 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 from .extensions import db
-from .models import Fine, Payment, PaymentDay, Route, Trip, UploadLog, Vehicle
+from .models import Fine, Payment, PaymentDay, RevenueFigure, Route, Trip, UploadLog, Vehicle
 
 # key, label, what it removes, in the order deletions run
 SCOPES: list[tuple[str, str, str]] = [
@@ -22,7 +22,7 @@ SCOPES: list[tuple[str, str, str]] = [
     ("trips", "Trips", "Trips with their passenger counts and revenue (all dates, or only those picked in step 2)"),
     ("vehicles", "Vehicles", "Vehicle setup: terms, Saturday amounts, vendor names, emails and types"),
     ("routes", "Routes", "The route list"),
-    ("uploads", "Upload history", "The list of uploaded files"),
+    ("uploads", "Upload history", "The list of uploaded files, and the passenger counts kept from revenue files"),
 ]
 SCOPE_KEYS = [s[0] for s in SCOPES]
 LABELS = {s[0]: s[1] for s in SCOPES}
@@ -69,6 +69,7 @@ def delete(scopes: list[str], start: date | None = None, end: date | None = None
             elif key == "routes":
                 done[key] = Route.query.delete(synchronize_session=False)
             elif key == "uploads":
+                RevenueFigure.query.delete(synchronize_session=False)
                 done[key] = UploadLog.query.delete(synchronize_session=False)
         db.session.commit()
     except Exception:
