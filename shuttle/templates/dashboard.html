@@ -35,8 +35,7 @@
       </div>
     </div>
     <dl class="ledger">
-      {% set fixed_days = mode_counts['FIXED_DAY'] + mode_counts['FIXED_PLUS'] %}
-      <div><dt>Fixed amounts<small>{{ fixed_days }} day{{ 's' if fixed_days != 1 }} with a fixed amount</small></dt><span class="leader"></span><dd>{{ money(t.fixed) }}</dd></div>
+      <div><dt>Fixed amounts<small>{{ mode_counts['FIXED_PAIR'] }} day{{ 's' if mode_counts['FIXED_PAIR'] != 1 }} first + last fixed{% if mode_counts['HALF_FIXED'] %}, {{ mode_counts['HALF_FIXED'] }} one trip fixed{% endif %}</small></dt><span class="leader"></span><dd>{{ money(t.fixed) }}</dd></div>
       <div><dt>Capacity-wise<small>Paid per passenger</small></dt><span class="leader"></span><dd>{{ money(t.capacity) }}</dd></div>
       {% if period.extra_total %}<div><dt>Extra amounts<small><a href="{{ url_for('extras.extras', show='all') }}">{{ period.extras|length }} added in these dates</a></small></dt><span class="leader"></span><dd class="pos">{{ money(period.extra_total) }}</dd></div>{% endif %}
       <div class="total"><dt>Net payable</dt><span class="leader"></span><dd>{{ money(period.grand_total) }}</dd></div>
@@ -82,11 +81,12 @@
     <div class="panel-body">
       {% set total_days = period.days|length or 1 %}
       {% set m_cut, e_cut = period.rules.morning_cutoff|t12, period.rules.evening_cutoff|t12 %}
+      {% set L = billing.MODE_LABELS %}
       {% set outcomes = [
-        ('FIXED_DAY', 'Fixed', 'Every trip fixed: the fixed amount only', 'background: var(--brand)'),
-        ('FIXED_PLUS', 'Fixed + capacity-wise', 'The fixed amount, plus trips ' ~ m_cut ~ '–' ~ e_cut ~ ' per passenger', 'background: #6f9c88'),
-        ('CAPACITY_DAY', 'Capacity-wise', 'A fixed vehicle with every trip ' ~ m_cut ~ '–' ~ e_cut, ''),
-        ('CAPACITY_VEHICLE', 'Capacity vehicle', 'Paid per passenger on every trip', 'background: var(--capacity-fill)'),
+        ('FIXED_PAIR', L['FIXED_PAIR'], 'Each took half the fixed amount', 'background: var(--brand)'),
+        ('HALF_FIXED', L['HALF_FIXED'], 'The first or the last trip took half; the other per passenger', 'background: #6f9c88'),
+        ('CAPACITY_DAY', L['CAPACITY_DAY'], 'A fixed vehicle whose first trip left after ' ~ m_cut ~ ' and last up to ' ~ e_cut, ''),
+        ('CAPACITY_VEHICLE', L['CAPACITY_VEHICLE'], 'Paid per passenger on every trip', 'background: var(--capacity-fill)'),
       ] %}
       <div class="stack" aria-hidden="true">
         {% for key, label, _, style in outcomes %}{% if mode_counts[key] %}<i class="{{ 'hatch' if key == 'CAPACITY_DAY' }}" style="width: {{ (100 * mode_counts[key] / total_days)|round(2) }}%; {{ style }}"></i>{% endif %}{% endfor %}
@@ -101,7 +101,7 @@
         </tbody>
       </table>
       {% if mode_counts['CAPACITY_DAY'] %}
-      <p class="muted small-note">Capacity-wise days are worth a look: every trip of a fixed vehicle left after {{ m_cut }} and up to {{ e_cut }}, so no fixed amount was paid. <a href="{{ url_for('trips.ledger', category='capacity', **range_args) }}">See capacity-wise trips</a></p>
+      <p class="muted small-note">Capacity-wise days are worth a look: neither the first trip (by {{ m_cut }}) nor the last (after {{ e_cut }}) was on time, so no fixed amount was paid. <a href="{{ url_for('trips.ledger', category='capacity', **range_args) }}">See capacity-wise trips</a></p>
       {% endif %}
     </div>
   </section>

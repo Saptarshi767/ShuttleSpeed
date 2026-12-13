@@ -25,7 +25,7 @@ def _validate_settings(form) -> tuple[dict, list[str]]:
         "default_fixed_amount": "Default fixed amount",
         "fixed_amount_min": "Usual fixed minimum",
         "fixed_amount_max": "Usual fixed maximum",
-        "middle_trip_rate": "Rate per passenger",
+        "middle_trip_rate": "Middle trip rate",
         "capacity_vehicle_rate": "Capacity vehicle rate",
     }
     for key, label in money.items():

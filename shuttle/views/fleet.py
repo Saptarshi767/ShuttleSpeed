@@ -99,34 +99,34 @@ def _vehicle_from_form(vehicle: Vehicle, form) -> list[str]:
         if sat is None or not rules.saturday_fixed_min <= sat <= rules.saturday_fixed_max:
             errors.append(f"Saturday fixed amount must be between \u20b9{rules.saturday_fixed_min:,.0f} "
                           f"and \u20b9{rules.saturday_fixed_max:,.0f}.")
-    # this vehicle's own fixed-trip times; blank = the Payment rules times. They can only make more
-    # trips fixed (billing.cutoff_window), so a time that would not is dropped, with a note saying why.
+    # this vehicle's own fixed-pair times; blank = the Payment rules times. They can only widen the
+    # window (billing.cutoff_window), so a time that would not is dropped, with a note saying why.
     t12 = billing.fmt_time
     cutoffs, dropped = {}, []
-    for key, label in (("morning_cutoff", "Morning trips are fixed if they leave by"),
-                       ("evening_cutoff", "Evening trips are fixed if they leave after")):
+    for key, label in (("morning_cutoff", "First trip counts as fixed if it starts by"),
+                       ("evening_cutoff", "Last trip counts as fixed if it starts after")):
         raw = (form.get(key) or "").strip()
         cutoffs[key] = to_time(raw) if raw else None
         if raw and cutoffs[key] is None:
             errors.append(f"{label}: enter a time such as 11:00 AM, or leave it blank.")
     if cutoffs["morning_cutoff"] is not None and cutoffs["morning_cutoff"] <= rules.morning_cutoff:
-        dropped.append(f"fixed by {t12(cutoffs['morning_cutoff'])} (Payment rules already fix trips leaving "
+        dropped.append(f"first trip by {t12(cutoffs['morning_cutoff'])} (Payment rules already allow a first trip "
                        f"up to {t12(rules.morning_cutoff)})")
         cutoffs["morning_cutoff"] = None
     if cutoffs["evening_cutoff"] is not None and cutoffs["evening_cutoff"] >= rules.evening_cutoff:
-        dropped.append(f"fixed after {t12(cutoffs['evening_cutoff'])} (Payment rules already fix trips leaving "
+        dropped.append(f"last trip after {t12(cutoffs['evening_cutoff'])} (Payment rules already allow a last trip "
                        f"after {t12(rules.evening_cutoff)})")
         cutoffs["evening_cutoff"] = None
     window = billing.cutoff_window(billing.VehicleTerms(morning_cutoff=cutoffs["morning_cutoff"],
                                                         evening_cutoff=cutoffs["evening_cutoff"]), rules)
     if window.morning_cutoff >= window.evening_cutoff:
-        errors.append(f"The morning time ({t12(window.morning_cutoff)}) must be earlier than the evening time "
+        errors.append(f"The first trip's time ({t12(window.morning_cutoff)}) must be earlier than the last trip's "
                       f"({t12(window.evening_cutoff)}).")
     if errors:
         return errors
     if dropped:
         flash(f"Own times not kept for {number}: {'; '.join(dropped)}. A vehicle's own times can only make "
-              "more of its trips fixed.", "info")
+              "the fixed amount easier to get.", "info")
     # "Above 27 all vehicles are capacity wise": a larger vehicle is always paid per passenger
     if status == billing.FIXED and billing.is_large(capacity, rules):
         status = billing.CAPACITY

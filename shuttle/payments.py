@@ -19,10 +19,9 @@ from pathlib import Path
 from flask import current_app
 
 from . import mailer
-from .billing import fmt_time
 from .extensions import db
-from .models import (VENDOR_TYPES, ExtraAmount, Fine, Payment, PaymentDay, Vehicle, get_rules, get_settings,
-                     tds_rate, utcnow)
+from .models import (VENDOR_TYPES, ExtraAmount, Fine, Payment, PaymentDay, Vehicle, get_settings, tds_rate,
+                     utcnow)
 
 
 # --------------------------------------------------------------------------- balances
@@ -411,12 +410,10 @@ def invoice_pdf(payment: Payment) -> bytes:
         pdf.set_font(face, "", 9.5); pdf.set_text_color(*ink); pdf.multi_cell(0, 5.2, payment.note)
     pdf.ln(10)
     pdf.set_font(face, "", 8.5); pdf.set_text_color(*muted)
-    rules = get_rules()
-    pdf.multi_cell(0, 4.6, "Every trip is judged by its leaving time. Fixed vehicles are paid their full fixed amount "
-                           f"once a day for trips leaving by {fmt_time(rules.morning_cutoff)} or after "
-                           f"{fmt_time(rules.evening_cutoff)}, and a per-passenger rate for trips in between. Vehicles "
-                           f"above {rules.large_vehicle_threshold} seats are paid per passenger on every trip. "
-                           "A trip-by-trip breakdown is available on request.")
+    pdf.multi_cell(0, 4.6, "Fixed vehicles are paid a fixed amount for the first and last trip of the day and a "
+                           "per-passenger rate for other trips. Vehicles above "
+                           f"{get_settings().get('large_vehicle_threshold') or 27} seats are paid per passenger on every "
+                           "trip. A trip-by-trip breakdown is available on request.")
     return bytes(pdf.output())
 
 

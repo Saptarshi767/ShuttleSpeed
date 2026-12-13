@@ -1,27 +1,38 @@
 """Vehicle payout rules (pure Python, no Flask / DB dependencies).
 
-Every trip is judged on its own leaving (start) time. Business rules, per vehicle and day:
+The rules, in the order compute_day applies them to one vehicle's trips on one day. They all
+apply together; there is no setting that switches one off (user, 13 Dec 2026).
 
-* Payment status FIXED (vehicles up to the large-vehicle threshold, 27 seats)
-  - A trip that leaves after the morning cut-off (10:35 AM) and up to the evening cut-off
-    (4:00 PM) is paid capacity-wise: per passenger at the vehicle's rate (default Rs 70).
-  - Every other trip (leaving by 10:35 AM, or after 4:00 PM) is a fixed trip. A day with at
-    least one fixed trip earns the vehicle's full fixed amount (usually Rs 3,500 - 4,000), once
-    for the day; it is never split or halved. It is shown on the day's first fixed trip, and the
-    day's other fixed trips are covered by it.
-  - On Saturdays the fixed amount comes from the Saturday slab (Rules.saturday_fixed).
-  - A vehicle can have its own cut-offs (VehicleTerms). They only ever widen the fixed side
-    (a later morning cut-off, an earlier evening one); an own time that would make fewer of
-    its trips fixed is ignored (cutoff_window).
-* Payment status CAPACITY
-  - Every trip is paid per passenger at the vehicle rate (default Rs 75).
-* Vehicles with more seats than the large-vehicle threshold (27) are always paid as CAPACITY,
-  whatever status is stored for them (effective_status).
-* Special cases, per trip (TripInput.rule): RULE_FIXED makes that trip a fixed trip whatever
-  its time; RULE_CAPACITY pays it per passenger whatever its time. Both only matter for fixed
-  vehicles.
-* Trips marked as excluded ("No Payment") are left out before the rules are applied.
-* Times are shown on the 12-hour clock (fmt_time), as the accounts team reads them.
+1. Trips that count. Trips marked "No payment" (excluded) are left out first. Passengers are the
+   actual count (basis PAID: the Time Wise file), or seats booked while there is no count yet.
+2. Capacity vehicles. A vehicle set to CAPACITY, and every vehicle with more seats than the
+   large-vehicle threshold (27) whatever its stored status (effective_status), is paid per
+   passenger on every trip, at its own rate or the capacity rate (Rs 75). Nothing below applies.
+3. Fixed vehicles. The day's trips are taken in time order:
+   a. the first trip is fixed if it leaves by the morning cut-off (Payment rules, now 10:35 AM);
+      later than that it is capacity-wise;
+   b. the last trip is fixed if it leaves after the evening cut-off (now 4:00 PM); at the
+      cut-off or earlier it is capacity-wise;
+   c. every trip in between (2nd, 3rd, ...) is capacity-wise, whatever its time;
+   d. on a day with one trip, that trip is fixed if it leaves by the morning cut-off or after
+      the evening one.
+4. Amounts. Each fixed trip gets half of the day's fixed amount: Rs 3,500 a day is Rs 1,750 for
+   the first trip and Rs 1,750 for the last ("3500 per day trip price means 1 trip 1750 2nd trip
+   1750"). A vehicle's own fixed amount (usually Rs 3,500 - 4,000) replaces the default. A
+   capacity-wise trip is its passengers x the vehicle's own rate, or the middle-trip rate (Rs 70).
+5. Saturday. A fixed vehicle's fixed amount is its own Saturday amount or the Saturday default
+   (Rs 2,000), held inside the Saturday slab (Rs 2,000 - 3,000); each fixed trip gets half of it.
+6. Special cases, per trip (TripInput.rule, set by hand with a reason): RULE_FIXED skips the time
+   check in 3a, 3b and 3d, so a first or last trip outside its time still takes its half; a middle
+   trip stays capacity-wise. RULE_CAPACITY pays that trip per passenger even when 3 would make it
+   fixed. Both only matter for fixed vehicles.
+7. Own cut-offs. A vehicle can have its own morning and/or evening cut-off (VehicleTerms), for a
+   route whose first trip is scheduled later than the usual cut-off or whose last trip leaves
+   earlier. Own times only ever widen the window (a later morning cut-off, an earlier evening
+   one); an own time that would make a trip harder to fix is ignored (cutoff_window).
+
+A vehicle's total for a period adds its extra amounts (reports); a payment then takes off waiting
+fines and TDS (payments.settle). Times are shown on the 12-hour clock (fmt_time).
 """
 from __future__ import annotations
 
@@ -62,29 +73,28 @@ TRIP_RULES = {
     RULE_CAPACITY: "Capacity-wise",
 }
 
-# how a vehicle-day came out
-MODE_FIXED = "FIXED_DAY"                 # every trip a fixed trip: the fixed amount only
-MODE_FIXED_PLUS = "FIXED_PLUS"           # the fixed amount plus capacity-wise trips
-MODE_CAPACITY_DAY = "CAPACITY_DAY"       # a fixed vehicle with no fixed trip that day
+# how a vehicle-day came out. The codes are stored nowhere; only the labels are shown.
+MODE_FIXED_PAIR = "FIXED_PAIR"          # first and last trip both fixed
+MODE_HALF_FIXED = "HALF_FIXED"          # one of them fixed (or the day's only trip)
+MODE_CAPACITY_DAY = "CAPACITY_DAY"      # a fixed vehicle with no fixed trip that day
 MODE_CAPACITY_VEHICLE = "CAPACITY_VEHICLE"
 MODE_NONE = "NONE"
 MODE_LABELS = {
-    MODE_FIXED: "Fixed",
-    MODE_FIXED_PLUS: "Fixed + capacity-wise",
+    MODE_FIXED_PAIR: "First + last fixed",
+    MODE_HALF_FIXED: "One trip fixed",
     MODE_CAPACITY_DAY: "Capacity-wise",
     MODE_CAPACITY_VEHICLE: "Capacity vehicle",
     MODE_NONE: "No trips",
 }
-FIXED_MODES = (MODE_FIXED, MODE_FIXED_PLUS)   # days that earned the fixed amount
 
 
 @dataclass(frozen=True)
 class Rules:
     default_fixed_amount: float = 3500.0
-    middle_trip_rate: float = 70.0           # per passenger, capacity-wise trips of fixed vehicles
+    middle_trip_rate: float = 70.0
     capacity_vehicle_rate: float = 75.0
-    morning_cutoff: time = time(10, 0)       # trips leaving by this time are fixed
-    evening_cutoff: time = time(15, 30)      # trips leaving after this time are fixed
+    morning_cutoff: time = time(10, 0)
+    evening_cutoff: time = time(15, 30)
     basis: str = BASIS_PAID_PASSENGERS
     large_vehicle_threshold: int = 27
     # Saturday slab: fixed vehicles get this fixed amount on Saturdays, kept within min..max
@@ -105,16 +115,15 @@ class VehicleTerms:
     seat_rate: float | None = None
     capacity: int | None = None
     saturday_fixed_amount: float | None = None
-    # this vehicle's own cut-offs; None = the Payment rules times
+    # this vehicle's own cut-offs for its first / last trip; None = the Payment rules times
     morning_cutoff: time | None = None
     evening_cutoff: time | None = None
 
 
 @dataclass(frozen=True)
 class CutoffWindow:
-    """The cut-offs that apply to one vehicle: trips leaving after morning_cutoff and up to
-    evening_cutoff are capacity-wise. Same attribute names as Rules, so the day-strip macros
-    can draw either."""
+    """The fixed-pair cut-offs that apply to one vehicle. Same attribute names as Rules, so
+    the day-strip macros can draw either."""
     morning_cutoff: time
     evening_cutoff: time
     own_morning: bool = False   # the vehicle's own (later) morning time applies
@@ -122,7 +131,7 @@ class CutoffWindow:
 
 
 def cutoff_window(terms: "VehicleTerms | None", rules: "Rules") -> CutoffWindow:
-    """A vehicle's own times apply only where they make more of its trips fixed: a morning
+    """A vehicle's own times apply only where they widen the Payment rules window: a morning
     cut-off later than the rules one, an evening cut-off earlier than the rules one."""
     own_m = terms is not None and terms.morning_cutoff is not None and terms.morning_cutoff > rules.morning_cutoff
     own_e = terms is not None and terms.evening_cutoff is not None and terms.evening_cutoff < rules.evening_cutoff
@@ -237,7 +246,7 @@ def _units(trip: TripInput, terms: VehicleTerms, rules: Rules) -> int:
 
 
 def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, saturday: bool = False) -> DayResult:
-    """Apply the payout rules to one vehicle's trips on one day, each trip by its own leaving time.
+    """Apply the payout rules to one vehicle's trips on one day.
 
     On a Saturday a fixed vehicle's fixed amount comes from the Saturday slab
     (Rules.saturday_fixed) instead of its weekday amount. Per-passenger rates are unchanged."""
@@ -269,7 +278,7 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
             )
 
     mode, note = MODE_NONE, "No billable trips"
-    # a vehicle's own cut-offs apply where they make more trips fixed; the reasons say which applied
+    # a vehicle's own cut-offs apply where they widen the Payment rules window; the reasons say which applied
     window = cutoff_window(terms, rules)
     morning_cutoff, evening_cutoff = window.morning_cutoff, window.evening_cutoff
     morning_cut = fmt_time(morning_cutoff) + (" (this vehicle)" if window.own_morning else "")
@@ -291,58 +300,87 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
             note += f" ({terms.capacity} seats, above {rules.large_vehicle_threshold})"
 
     elif billable:
+        # rules 3-5: a fixed vehicle. Its fixed amount for the day is split in half, one half for the
+        # first trip and one for the last, each paid only if that trip is fixed.
         if saturday:
             fixed = rules.saturday_fixed(terms.saturday_fixed_amount)
         else:
             fixed = terms.fixed_amount if terms.fixed_amount is not None else rules.default_fixed_amount
         rate = terms.seat_rate if terms.seat_rate is not None else rules.middle_trip_rate
-        fixed_word = "Saturday fixed" if saturday else "fixed"
+        half = round(fixed / 2, 2)
+        of_fixed = f"half of {'the Saturday ' if saturday else ''}{fmt_money(fixed)}"
+        first, last = billable[0], billable[-1]
+        only = first is last
 
-        # each trip on its own: after the morning cut-off and up to the evening cut-off is
-        # capacity-wise, any other time is fixed; a special case on the trip wins over its time
-        fixed_trips, capacity_trips = [], []
-        for trip in billable:
-            leaves = f"Leaves {fmt_time(trip.start)}"
-            in_window = morning_cutoff < trip.start <= evening_cutoff
+        def can_be_fixed(trip: TripInput, on_time: bool) -> bool:
+            # rule 6: a special case on the trip wins over its leaving time
             if trip.rule == RULE_CAPACITY:
-                lines[id(trip)] = capacity_line(trip, rate, f"{leaves}, {special(trip)}")
-                capacity_trips.append(trip)
-            elif in_window and trip.rule != RULE_FIXED:
-                lines[id(trip)] = capacity_line(trip, rate, f"{leaves}, after {morning_cut} and up to {evening_cut}")
-                capacity_trips.append(trip)
+                return False
+            return trip.rule == RULE_FIXED or on_time
+
+        # 3a / 3b / 3d: the first trip by the morning cut-off, the last after the evening one.
+        # A day's only trip is both its first and its last, so either time makes it fixed.
+        morning = first if can_be_fixed(first, first.start <= morning_cutoff) else None
+        evening = last if (last is not morning and can_be_fixed(last, last.start > evening_cutoff)) else None
+
+        def fixed_reason(trip: TripInput, on_time: bool, when: str, which: str) -> str:
+            who = "Only trip" if only else which
+            if not on_time:   # fixed only because of a special case
+                return f"{who} ({special(trip)}): {of_fixed}"
+            return f"{who}{',' if only else ''} {when}: {of_fixed}"
+
+        if morning is not None:
+            lines[id(morning)] = fixed_line(
+                morning, half, CAT_FIXED_MORNING,
+                fixed_reason(morning, morning.start <= morning_cutoff, f"by {morning_cut}", "First trip"))
+        if evening is not None:
+            # with both halves paid they add up to the fixed amount exactly, also for an odd amount
+            lines[id(evening)] = fixed_line(
+                evening, round(fixed - half, 2) if morning is not None else half, CAT_FIXED_EVENING,
+                fixed_reason(evening, evening.start > evening_cutoff, f"after {evening_cut}", "Last trip"))
+        # 3c and every first / last trip that is not fixed: capacity-wise
+        for trip in billable:
+            if id(trip) in lines:
+                continue
+            if trip.rule == RULE_CAPACITY:
+                reason = f"Capacity-wise ({special(trip)})"
+            elif only:
+                reason = f"Only trip, after {morning_cut} and up to {evening_cut}"
+            elif trip is first:
+                reason = f"First trip after {morning_cut}"
+            elif trip is last:
+                reason = f"Last trip up to {evening_cut}"
             else:
-                fixed_trips.append(trip)
+                reason = "Middle trip" + (" (only the first and last trip can be fixed)" if trip.rule == RULE_FIXED else "")
+            lines[id(trip)] = capacity_line(trip, rate, reason)
 
-        # the full fixed amount once for the day, shown on its first fixed trip; never halved
-        for n, trip in enumerate(fixed_trips):
-            leaves = f"Leaves {fmt_time(trip.start)}"
-            if trip.start <= morning_cutoff:
-                category, why = CAT_FIXED_MORNING, f"{leaves}, by {morning_cut}"
-            elif trip.start > evening_cutoff:
-                category, why = CAT_FIXED_EVENING, f"{leaves}, after {evening_cut}"
-            else:   # inside the window: fixed by a special case
-                category = CAT_FIXED_MORNING if trip.start < time(12, 0) else CAT_FIXED_EVENING
-                why = f"{leaves}, {special(trip)}"
-            if n == 0:
-                lines[id(trip)] = fixed_line(trip, fixed, category, f"{why}: {fixed_word} {fmt_money(fixed)} for the day")
-            else:
-                lines[id(trip)] = fixed_line(trip, 0.0, category, f"{why}: covered by the day's {fixed_word} {fmt_money(fixed)}")
-
-        def trips_word(n: int) -> str:
-            return f"{n} trip{'s' if n != 1 else ''}"
-
-        if fixed_trips:
-            mode = MODE_FIXED_PLUS if capacity_trips else MODE_FIXED
-            note = (f"{'Saturday fixed' if saturday else 'Fixed'} {fmt_money(fixed)} for the day "
-                    f"({trips_word(len(fixed_trips))} fixed)")
-            if capacity_trips:
-                note += f"; {trips_word(len(capacity_trips))} capacity-wise"
+        # why a first / last trip missed its half, for the day's note
+        missed = []
+        if morning is None and evening is None and only:
+            missed.append(f"only trip {fmt_time(first.start)} is set to capacity-wise" if first.rule == RULE_CAPACITY
+                          else f"only trip {fmt_time(first.start)} is after {morning_cut} and up to {evening_cut}")
+        elif only:
+            missed.append("only one trip on the day")
+        else:
+            if morning is None:
+                missed.append(f"first trip {fmt_time(first.start)} is set to capacity-wise" if first.rule == RULE_CAPACITY
+                              else f"first trip {fmt_time(first.start)} is after {morning_cut}")
+            if evening is None:
+                missed.append(f"last trip {fmt_time(last.start)} is set to capacity-wise" if last.rule == RULE_CAPACITY
+                              else f"last trip {fmt_time(last.start)} is up to {evening_cut}")
+        why = "; ".join(missed)
+        if morning is not None and evening is not None:
+            mode = MODE_FIXED_PAIR
+            note = f"{'Saturday fixed' if saturday else 'Fixed'} {fmt_money(fixed)}: half for the first trip, half for the last"
+        elif morning is not None or evening is not None:
+            mode = MODE_HALF_FIXED
+            note = f"One trip fixed: {of_fixed} ({why})"
         else:
             mode = MODE_CAPACITY_DAY
-            if any(t.rule == RULE_CAPACITY for t in billable):
-                note = "No fixed trip: every trip capacity-wise"
-            else:
-                note = f"No fixed trip: every trip leaves after {morning_cut} and up to {evening_cut}"
+            note = f"Capacity-wise: {why}"
+        middle = len(billable) - (1 if only else 2)
+        if middle:
+            note += f"; {middle} middle trip{'s' if middle != 1 else ''} capacity-wise"
 
     specials = [t for t in billable if t.rule in TRIP_RULES]
     for trip in specials:
