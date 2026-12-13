@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import money, category_badge, mode_badge, day_strip, strip_legend %}
+{% from "_macros.html" import money, trip_amount, category_badge, mode_badge, day_strip, strip_legend %}
 {% block title %}Payment rules{% endblock %}
 {% block heading %}Payment rules{% endblock %}
 {% block lede %}The amounts and time windows used to price every vehicle-day. Saving re-prices all reports, past dates included.{% endblock %}
@@ -11,18 +11,16 @@
     <div class="panel-body">
       <fieldset class="fields">
         <legend class="section-title">Fixed vehicles</legend>
-        <div class="field"><label for="default_fixed_amount">Default fixed amount per day</label><div class="money-input"><span>₹</span><input class="input" id="default_fixed_amount" name="default_fixed_amount" value="{{ s.default_fixed_amount }}" inputmode="decimal" aria-describedby="dfa-hint"></div><div class="hint" id="dfa-hint">Covers two trips. Used when a vehicle has no amount of its own.</div></div>
-        <div class="field"><label for="middle_trip_rate">Rate for other trips</label><div class="money-input"><span>₹</span><input class="input" id="middle_trip_rate" name="middle_trip_rate" value="{{ s.middle_trip_rate }}" inputmode="decimal" aria-describedby="mtr-hint"></div><div class="hint" id="mtr-hint">Per passenger, on middle trips and trips outside the windows.</div></div>
+        <div class="field"><label for="default_fixed_amount">Default fixed amount per day</label><div class="money-input"><span>₹</span><input class="input" id="default_fixed_amount" name="default_fixed_amount" value="{{ s.default_fixed_amount }}" inputmode="decimal" aria-describedby="dfa-hint"></div><div class="hint" id="dfa-hint">Paid in full, once, on a day with any fixed trip. Used when a vehicle has no amount of its own.</div></div>
+        <div class="field"><label for="middle_trip_rate">Rate per passenger</label><div class="money-input"><span>₹</span><input class="input" id="middle_trip_rate" name="middle_trip_rate" value="{{ s.middle_trip_rate }}" inputmode="decimal" aria-describedby="mtr-hint"></div><div class="hint" id="mtr-hint">For trips that leave inside the capacity-wise window below.</div></div>
         <div class="field wide"><span class="label" id="range-label">Usual fixed range</span>
           <div class="range-pair" role="group" aria-labelledby="range-label">
             <div class="money-input"><span>₹</span><input class="input" name="fixed_amount_min" value="{{ s.fixed_amount_min }}" inputmode="decimal" aria-label="Lowest usual fixed amount"></div>
             <span class="muted">to</span>
             <div class="money-input"><span>₹</span><input class="input" name="fixed_amount_max" value="{{ s.fixed_amount_max }}" inputmode="decimal" aria-label="Highest usual fixed amount"></div>
           </div><div class="hint">Saving a vehicle outside this range shows a warning. It is not blocked.</div></div>
-        <div class="field"><label for="morning_cutoff">First trip must start by</label><input class="input" id="morning_cutoff" name="morning_cutoff" type="time" value="{{ s.morning_cutoff }}" aria-describedby="mc-hint"><div class="hint" id="mc-hint">Now {{ rules.morning_cutoff|t12 }}. Later than this, the first trip is paid per passenger.</div></div>
-        <div class="field"><label for="evening_cutoff">Last trip must start after</label><input class="input" id="evening_cutoff" name="evening_cutoff" type="time" value="{{ s.evening_cutoff }}" aria-describedby="ec-hint"><div class="hint" id="ec-hint">Now {{ rules.evening_cutoff|t12 }}. At or before this, the last trip is paid per passenger.</div></div>
-        <div class="field wide"><label for="single_anchor_policy">When only one of the two trips qualifies</label>
-          <select class="input" id="single_anchor_policy" name="single_anchor_policy">{% for k, v in billing.POLICY_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if s.single_anchor_policy == k }}>{{ v }}</option>{% endfor %}</select></div>
+        <div class="field"><label for="morning_cutoff">Capacity-wise window starts after</label><input class="input" id="morning_cutoff" name="morning_cutoff" type="time" value="{{ s.morning_cutoff }}" aria-describedby="mc-hint"><div class="hint" id="mc-hint">Now {{ rules.morning_cutoff|t12 }}. A trip leaving at this time or earlier is fixed.</div></div>
+        <div class="field"><label for="evening_cutoff">Capacity-wise window ends at</label><input class="input" id="evening_cutoff" name="evening_cutoff" type="time" value="{{ s.evening_cutoff }}" aria-describedby="ec-hint"><div class="hint" id="ec-hint">Now {{ rules.evening_cutoff|t12 }}. A trip leaving at this time is still per passenger; after it, fixed.</div></div>
       </fieldset>
 
       <fieldset class="fields fieldset-gap" id="saturday">
@@ -32,7 +30,7 @@
             <div class="money-input"><span>₹</span><input class="input" name="saturday_fixed_min" value="{{ s.saturday_fixed_min }}" inputmode="decimal" aria-label="Saturday slab minimum"></div>
             <span class="muted">and</span>
             <div class="money-input"><span>₹</span><input class="input" name="saturday_fixed_max" value="{{ s.saturday_fixed_max }}" inputmode="decimal" aria-label="Saturday slab maximum"></div>
-          </div><div class="hint">On Saturdays the fixed amount for the first + last trip is always inside this range, whatever the vehicle's weekday amount.</div></div>
+          </div><div class="hint">On Saturdays the day's fixed amount is always inside this range, whatever the vehicle's weekday amount.</div></div>
         <div class="field"><label for="saturday_fixed_amount">Default Saturday fixed amount</label><div class="money-input"><span>₹</span><input class="input" id="saturday_fixed_amount" name="saturday_fixed_amount" value="{{ s.saturday_fixed_amount }}" inputmode="decimal" aria-describedby="sfa-hint"></div><div class="hint" id="sfa-hint">Used when a vehicle has no Saturday amount of its own.</div></div>
       </fieldset>
 
@@ -64,13 +62,12 @@
   <aside class="aside-notes" aria-labelledby="plain-h">
     <h2 class="section-title" id="plain-h">The rules as they stand</h2>
     <ol class="rule-steps">
-      <li><b>Two trips</b> a day take the fixed amount, {{ money(rules.default_fixed_amount) }} unless the vehicle has its own (usually ₹{{ s.fixed_amount_min|inr }}–₹{{ s.fixed_amount_max|inr }}).</li>
-      <li>On a three-trip day the middle trip is paid {{ money(rules.middle_trip_rate) }} per passenger. On four or more, every middle trip is.</li>
-      <li>A first trip after <b>{{ rules.morning_cutoff|t12 }}</b> or a last trip up to <b>{{ rules.evening_cutoff|t12 }}</b> is paid per passenger.</li>
-      <li>If the pair fails rule 3: {{ billing.POLICY_LABELS[rules.single_anchor_policy]|lower }}.</li>
+      <li>Every trip is judged on its own, by the time it leaves.</li>
+      <li>A trip leaving after <b>{{ rules.morning_cutoff|t12 }}</b> and up to <b>{{ rules.evening_cutoff|t12 }}</b> is paid capacity-wise: {{ money(rules.middle_trip_rate) }} per passenger.</li>
+      <li>Every other trip is <b>fixed</b>. A day with any fixed trip gets the <b>full fixed amount</b> once: {{ money(rules.default_fixed_amount) }}, or the vehicle's own (usually ₹{{ s.fixed_amount_min|inr }}–₹{{ s.fixed_amount_max|inr }}).</li>
       <li>Capacity vehicles, and every vehicle above <b>{{ rules.large_vehicle_threshold }} seats</b>, are paid {{ money(rules.capacity_vehicle_rate) }} per passenger on every trip.</li>
-      <li><b>Special cases:</b> one trip can be set to fixed (its start time is not checked) or capacity-wise, with a reason, from the trip ledger. Extra amounts are added on the Extra amounts page.</li>
-      <li>On <b>Saturdays</b> fixed vehicles get {{ money(rules.saturday_fixed_amount) }} for the fixed pair unless they have their own Saturday amount, always between {{ money(rules.saturday_fixed_min) }} and {{ money(rules.saturday_fixed_max) }}. Middle trips are paid per passenger as usual.</li>
+      <li><b>Special cases:</b> one trip can be set to fixed (its leaving time is not checked) or capacity-wise, with a reason, from the trip ledger. Extra amounts are added on the Extra amounts page.</li>
+      <li>On <b>Saturdays</b> the fixed amount is {{ money(rules.saturday_fixed_amount) }} unless the vehicle has its own Saturday amount, always between {{ money(rules.saturday_fixed_min) }} and {{ money(rules.saturday_fixed_max) }}.</li>
     </ol>
     <div class="aside-block" id="mail">
       <h2 class="section-title">Email</h2>
@@ -145,7 +142,7 @@
           <td><input class="input input-sm" type="number" min="0" inputmode="numeric" name="sim_pax_{{ loop.index0 }}" value="{{ p }}" aria-label="Trip {{ loop.index }} passengers"></td>
           <td>{% if line %}{{ category_badge(line) }}{% else %}<span class="dash">—</span>{% endif %}</td>
           <td class="muted">{{ line.reason if line else '' }}</td>
-          <td class="num strong">{{ money(line.amount, 2) if line else '' }}</td>
+          <td class="num strong">{{ trip_amount(line) if line else '' }}</td>
         </tr>
       {% endfor %}
       </tbody>

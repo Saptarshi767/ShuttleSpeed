@@ -25,7 +25,7 @@ def _validate_settings(form) -> tuple[dict, list[str]]:
         "default_fixed_amount": "Default fixed amount",
         "fixed_amount_min": "Usual fixed minimum",
         "fixed_amount_max": "Usual fixed maximum",
-        "middle_trip_rate": "Middle trip rate",
+        "middle_trip_rate": "Rate per passenger",
         "capacity_vehicle_rate": "Capacity vehicle rate",
     }
     for key, label in money.items():
@@ -49,10 +49,6 @@ def _validate_settings(form) -> tuple[dict, list[str]]:
         errors.append("Choose how capacity-wise trips are counted.")
     else:
         values["basis"] = form["basis"]
-    if form.get("single_anchor_policy") not in billing.POLICY_LABELS:
-        errors.append("Choose what happens when only one fixed trip qualifies.")
-    else:
-        values["single_anchor_policy"] = form["single_anchor_policy"]
     statuses = ",".join(s.strip().upper() for s in (form.get("billable_statuses") or "").split(",") if s.strip())
     if not statuses:
         errors.append("Enter at least one billable trip status (e.g. COMPLETED).")

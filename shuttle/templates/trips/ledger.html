@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, money, category_badge, mode_badge, empty_state, vendor_select %}
+{% from "_macros.html" import icon, money, trip_amount, category_badge, mode_badge, empty_state, vendor_select %}
 {% set range_args = {'from': period.start.isoformat(), 'to': period.end.isoformat()} %}
 {% set base_args = {'from': period.start.isoformat(), 'to': period.end.isoformat(), 'vehicle': vehicle_q, 'route': route_q, 'category': category, 'vendor': vendor} %}
 {% set filtered = vehicle_q or route_q or category or vendor %}
@@ -34,7 +34,7 @@
   <div class="inline-stats">
     <span><b>{{ count|inr }}</b> trip{{ 's' if count != 1 }} on <b>{{ day_count|inr }}</b> vehicle-day{{ 's' if day_count != 1 }}</span>
     <span>Amount <b>{{ money(total_amount, 2) }}</b></span>
-    <span class="muted">A fixed amount is shown half on the first trip and half on the last.</span>
+    <span class="muted">A day's fixed amount is shown in full on its first fixed trip; its other fixed trips are included in it.</span>
   </div>
   {% if not groups %}
     {% if filtered %}
@@ -80,7 +80,7 @@
           {% if period.has_revenue %}<td class="num c-rev" data-label="Revenue">{{ money(trip.revenue) }}</td>{% endif %}
           <td class="priced c-priced">{{ category_badge(line) }}{% if line and line.special %} <span class="tag tag-plain special-case">Special case</span>{% endif %}{% if not line %}<span class="sub">{{ trip.status|capitalize }}: status is not billable</span>{% else %}<span class="sub">{{ line.reason }}</span>{% endif %}{% if trip.remark %}<span class="sub">Note: {{ trip.remark }}</span>{% endif %}</td>
           <td class="num c-amount">
-            <span class="strong amount">{{ money(line.amount, 2) if line else '—' }}</span>
+            <span class="strong amount">{{ trip_amount(line) }}</span>
             <div class="row-actions">
               {% if hit %}
               <a class="btn btn-quiet btn-sm" href="{{ url_for('trips.trip_edit', trip_id=trip.id) }}" aria-label="View trip {{ trip.trip_code }} (paid, locked)">View</a>
@@ -97,7 +97,7 @@
                   <fieldset class="rule-pick">
                     <legend class="sr-only">Pay this trip</legend>
                     <label class="check"><input type="radio" name="payment" value="rules" {{ 'checked' if cur == 'rules' }}> As the payment rules say</label>
-                    {% if fixed_day %}<label class="check"><input type="radio" name="payment" value="FIXED" {{ 'checked' if cur == 'FIXED' }}> <span>Special case: fixed<span class="sub">Its start time is not checked. Only a first or last trip takes the fixed amount.</span></span></label>{% endif %}
+                    {% if fixed_day %}<label class="check"><input type="radio" name="payment" value="FIXED" {{ 'checked' if cur == 'FIXED' }}> <span>Special case: fixed<span class="sub">Its leaving time is not checked: it counts as a fixed trip.</span></span></label>{% endif %}
                     <label class="check"><input type="radio" name="payment" value="CAPACITY" {{ 'checked' if cur == 'CAPACITY' }}> Special case: capacity-wise</label>
                     <label class="check"><input type="radio" name="payment" value="none" {{ 'checked' if cur == 'none' }}> No payment</label>
                   </fieldset>

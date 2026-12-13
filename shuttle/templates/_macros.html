@@ -28,9 +28,9 @@
 {%- endmacro %}
 
 {% macro mode_badge(mode) -%}
-{% if mode == "FIXED_PAIR" %}<span class="tag tag-fixed">Fixed pair</span>
-{% elif mode == "HALF_FIXED" %}<span class="tag tag-fixed">Half fixed</span>
-{% elif mode == "CAPACITY_DAY" %}<span class="tag tag-capacity">Capacity day</span>
+{% if mode == "FIXED_DAY" %}<span class="tag tag-fixed">Fixed</span>
+{% elif mode == "FIXED_PLUS" %}<span class="tag tag-fixed">Fixed + capacity-wise</span>
+{% elif mode == "CAPACITY_DAY" %}<span class="tag tag-capacity">Capacity-wise</span>
 {% elif mode == "CAPACITY_VEHICLE" %}<span class="tag tag-capacity">Capacity vehicle</span>
 {% else %}<span class="tag tag-none">No trips</span>{% endif %}
 {%- endmacro %}
@@ -46,6 +46,12 @@
 
 {% macro money(value, decimals=0) -%}
 {% if value is none %}<span class="dash">—</span>{% else %}₹{{ value|inr(decimals) }}{% endif %}
+{%- endmacro %}
+
+{# one trip's amount. The day's fixed amount is shown on its first fixed trip; the day's other
+   fixed trips are covered by it and say "Included" instead of ₹0.00 #}
+{% macro trip_amount(line) -%}
+{% if line is none %}—{% elif line.is_fixed and not line.amount %}<span class="covered" title="Covered by the day's fixed amount">Included</span>{% else %}{{ money(line.amount, 2) }}{% endif %}
 {%- endmacro %}
 
 {% macro range_form(period, endpoint=None, extra={}) -%}
@@ -71,8 +77,8 @@
 
 {# ---- the day strip: one vehicle-day drawn on a 6 AM - 10 PM axis ----
    `lines` are billing.TripLine objects (start + category). The hatched window is the
-   stretch where a trip can never take the fixed amount: after the morning cut-off and
-   up to the evening cut-off. #}
+   stretch where a trip is paid capacity-wise: after the morning cut-off and up to the
+   evening cut-off. Every other trip is fixed. #}
 
 {% macro _pos(t) -%}
 {{ [[((t.hour * 60 + t.minute - 360) / 9.6), 0]|max, 100]|min|round(2) }}

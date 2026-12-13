@@ -260,6 +260,7 @@ select.input { padding-right: 30px; }
 .matrix .pin { position: sticky; left: 0; z-index: 2; background: var(--sheet); }
 .matrix th.pin { z-index: 3; background: var(--sheet-alt); }
 .dash { color: #b3b9c7; }
+.covered { color: var(--muted); font-weight: 600; }
 tr.is-excluded td { color: var(--muted); background: #f9fafc; }
 tr.is-excluded .amount { text-decoration: line-through; }
 

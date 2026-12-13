@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import money, status_badge, category_badge, mode_badge, range_form, empty_state, day_strip, strip_legend %}
+{% from "_macros.html" import money, trip_amount, status_badge, category_badge, mode_badge, range_form, empty_state, day_strip, strip_legend %}
 {# how the vehicle is actually paid: above the large-vehicle threshold always capacity #}
 {% set paid_as = billing.effective_status(vehicle.terms(), period.rules) if vehicle else 'FIXED' %}
 {% set is_fixed = paid_as == 'FIXED' %}
@@ -31,10 +31,10 @@
     <dl class="terms">
       <dt>Paid as</dt><dd>{{ status_badge(paid_as if vehicle else None) }}{% if not vehicle %} <span class="muted">(default rules)</span>{% elif paid_as != vehicle.payment_status %} <span class="muted">(above {{ period.rules.large_vehicle_threshold }} seats)</span>{% endif %}</dd>
       {% if is_fixed %}
-      <dt>Fixed per day</dt><dd>{{ money(vehicle.fixed_amount if vehicle and vehicle.fixed_amount is not none else period.rules.default_fixed_amount) }} <span class="muted">for first + last trip</span></dd>
+      <dt>Fixed per day</dt><dd>{{ money(vehicle.fixed_amount if vehicle and vehicle.fixed_amount is not none else period.rules.default_fixed_amount) }} <span class="muted">in full, once a day</span></dd>
+      <dt>Fixed trips</dt><dd>leave by {{ win.morning_cutoff|t12 }}{% if win.own_morning %} <span class="muted">(this vehicle)</span>{% endif %} or after {{ win.evening_cutoff|t12 }}{% if win.own_evening %} <span class="muted">(this vehicle)</span>{% endif %}</dd>
       <dt>Other trips</dt><dd>{{ money(vehicle.seat_rate if vehicle and vehicle.seat_rate is not none else period.rules.middle_trip_rate) }} <span class="muted">per passenger</span></dd>
       <dt>Saturday fixed</dt><dd>{{ money(period.rules.saturday_fixed(vehicle.saturday_fixed_amount if vehicle else none)) }} <span class="muted">(slab ₹{{ period.rules.saturday_fixed_min|inr }}–₹{{ period.rules.saturday_fixed_max|inr }})</span></dd>
-      <dt>Fixed only if</dt><dd>first trip by {{ win.morning_cutoff|t12 }}{% if win.own_morning %} <span class="muted">(this vehicle)</span>{% endif %}, last trip after {{ win.evening_cutoff|t12 }}{% if win.own_evening %} <span class="muted">(this vehicle)</span>{% endif %}</dd>
       {% else %}
       <dt>Every trip</dt><dd>{{ money(vehicle.seat_rate if vehicle.seat_rate is not none else period.rules.capacity_vehicle_rate) }} <span class="muted">per passenger</span></dd>
       {% endif %}
@@ -100,7 +100,7 @@
             <td class="num">{{ pax }}{% if trip.seat_capacity %}<span class="muted"> / {{ trip.seat_capacity }}</span>{% endif %}{% if pax != trip.seats_booked %}<span class="sub" title="Seats booked in the trip file">{{ trip.seats_booked }} booked</span>{% elif line and not trip.excluded and trip.paid_passengers is none and period.rules.basis == billing.BASIS_PAID_PASSENGERS %}<span class="sub pax-missing" title="No actual passenger count yet, so this trip is paid on seats booked. Upload the Time Wise file.">no Time Wise count</span>{% endif %}</td>
             <td>{{ category_badge(line) }}{% if line and line.special %}<span class="sub special-case">Special case</span>{% endif %}</td>
             <td class="muted">{{ line.reason if line else '' }}</td>
-            <td class="num strong amount">{{ money(line.amount, 2) if line else '—' }}</td>
+            <td class="num strong amount">{{ trip_amount(line) }}</td>
           </tr>
         {% endfor %}
         </tbody>

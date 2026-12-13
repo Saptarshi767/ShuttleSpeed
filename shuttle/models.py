@@ -550,7 +550,6 @@ DEFAULT_SETTINGS = {
     "morning_cutoff": "10:00",
     "evening_cutoff": "15:30",
     "basis": billing.BASIS_PAID_PASSENGERS,
-    "single_anchor_policy": billing.POLICY_CAPACITY,
     "large_vehicle_threshold": "27",
     "billable_statuses": "COMPLETED",
     # Saturday slab for fixed vehicles
@@ -638,7 +637,6 @@ def get_rules(settings: dict[str, str] | None = None) -> billing.Rules:
         morning_cutoff=_parse_hhmm(s["morning_cutoff"], time(10, 0)),
         evening_cutoff=_parse_hhmm(s["evening_cutoff"], time(15, 30)),
         basis=s["basis"],
-        single_anchor_policy=s["single_anchor_policy"],
         large_vehicle_threshold=int(float(s["large_vehicle_threshold"])),
         saturday_fixed_amount=float(s["saturday_fixed_amount"]),
         saturday_fixed_min=float(s["saturday_fixed_min"]),

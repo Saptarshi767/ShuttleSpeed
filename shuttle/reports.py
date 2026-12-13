@@ -220,7 +220,7 @@ def build_period(start: date, end: date, vehicle_query: str | None = None,
         summary.fixed += result.fixed_amount
         summary.capacity += result.capacity_amount
         summary.revenue += calc.revenue
-        if result.mode in (billing.MODE_FIXED_PAIR, billing.MODE_HALF_FIXED):
+        if result.mode in billing.FIXED_MODES:
             summary.fixed_days += 1
 
         for bucket in (by_date.setdefault(day, Bucket(day)), period.totals):
@@ -480,14 +480,14 @@ def export_workbook(period: Period) -> io.BytesIO:
     now = local_now()
     for item in [
         ("Period", f"{period.start:%d-%m-%Y} to {period.end:%d-%m-%Y}"),
-        ("Default fixed amount (2 trips / day)", r.default_fixed_amount),
-        ("Capacity-wise rate for middle / non-fixed trips", r.middle_trip_rate),
+        ("Every trip is judged by its own leaving time", ""),
+        ("Capacity-wise: trips leaving after", billing.fmt_time(r.morning_cutoff)),
+        ("... and up to", billing.fmt_time(r.evening_cutoff)),
+        ("Capacity-wise rate per passenger (fixed vehicles)", r.middle_trip_rate),
+        ("Every other trip is fixed: default fixed amount per day, paid in full once", r.default_fixed_amount),
         ("Rate for Capacity vehicles", r.capacity_vehicle_rate),
         ("Vehicles above this many seats are paid per passenger on every trip", r.large_vehicle_threshold),
-        ("Morning fixed trip must start by", billing.fmt_time(r.morning_cutoff)),
-        ("Evening fixed trip must start after", billing.fmt_time(r.evening_cutoff)),
         ("Capacity-wise basis", billing.BASIS_LABELS.get(r.basis, r.basis)),
-        ("If only one fixed trip qualifies", billing.POLICY_LABELS.get(r.single_anchor_policy, r.single_anchor_policy)),
         ("Extra amounts in these dates", period.extra_total),
         ("Generated at (IST)", f"{now:%d-%m-%Y} {billing.fmt_time(now.time())}"),
     ]:
