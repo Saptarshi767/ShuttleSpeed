@@ -56,8 +56,10 @@ def vendor_sender(cfg: dict) -> str:
 def billing_subject(payment: Payment) -> str:
     from . import format_inr
     period = f"{payment.period_start:%d %b} - {payment.period_end:%d %b %Y}"
+    extras = " (extra amounts added)" if payment.extra_amount else ""
     fines = " (fines deducted)" if payment.fine_amount else ""
-    return f"Payment \u20b9{format_inr(payment.amount, 2)} for {payment.vehicle_number}, {period}{fines} - {payment.invoice_no}"
+    return (f"Payment \u20b9{format_inr(payment.amount, 2)} for {payment.vehicle_number}, {period}{extras}{fines}"
+            f" - {payment.invoice_no}")
 
 
 def billing_message(payment: Payment, sender: str, cc: str | None) -> EmailMessage:

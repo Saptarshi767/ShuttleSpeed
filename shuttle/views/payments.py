@@ -53,6 +53,7 @@ def history():
     items = query.order_by(Payment.paid_on.desc(), Payment.id.desc()).limit(500).all()
     live = [p for p in items if not p.is_void]
     totals = {"net": round(sum(p.amount for p in live), 2), "gross": round(sum(p.gross for p in live), 2),
+              "extras": round(sum(p.extra_amount or 0 for p in live), 2),
               "fines": round(sum(p.fine_amount or 0 for p in live), 2), "tds": round(sum(p.tds_amount or 0 for p in live), 2)}
     return render_template("payments/list.html", payments=items, q=q, show=show, total=totals["net"], totals=totals,
                            vendor=vendor, vendors=vendor_names())
@@ -98,8 +99,10 @@ def new():
                 less.append(f"fines \u20b9{payment.fine_amount:,.2f}")
             if payment.tds_amount:
                 less.append(f"TDS \u20b9{payment.tds_amount:,.2f}")
+            extra = f", with extra amounts \u20b9{payment.extra_amount:,.2f}" if payment.extra_amount else ""
             flash(f"{payment.invoice_no}: \u20b9{payment.amount:,.2f} paid to {payment.vendor_name or number}"
-                  + (f" (billing \u20b9{payment.gross:,.2f} less {' and '.join(less)})." if less else "."), "success")
+                  + (f" (billing \u20b9{payment.gross:,.2f}{extra}, less {' and '.join(less)})." if less else
+                     (f" (billing \u20b9{payment.gross:,.2f}{extra})." if extra else ".")), "success")
             if request.form.get("send_email"):
                 pay.send_invoice(payment)
                 _flash_email(payment)
@@ -113,7 +116,8 @@ def new():
     if summary is None and vehicle is None:
         abort(404)
     fines = pay.outstanding_fines(number)
-    settlement = pay.settle(sum(c.total for c in lines), fines, vehicle.vendor_type if vehicle else None)
+    extras = pay.waiting_extras(number, start, end)
+    settlement = pay.settle(sum(c.total for c in lines), fines, vehicle.vendor_type if vehicle else None, extras)
     # trips priced on seats booked because no revenue (Time Wise) file has given their actual count
     no_count = []
     if period.rules.basis == billing.BASIS_PAID_PASSENGERS:
@@ -159,6 +163,57 @@ def email(payment_id: int):
     return redirect(url_for("payments.detail", payment_id=payment.id))
 
 
+@bp.route("/payments/<int:payment_id>/change-email", methods=["POST"])
+@admin_required
+def change_email(payment_id: int):
+    """Correct the vendor email an invoice goes to, optionally on the vehicle (and the vendor's other
+    vehicles that had the same wrong address) too, and email the invoice again."""
+    from ..models import Vehicle
+    from ..security import normalize_email
+    payment = db.session.get(Payment, payment_id) or abort(404)
+    back = redirect(url_for("payments.detail", payment_id=payment.id))
+    raw = (request.form.get("vendor_email") or "").strip()
+    email = normalize_email(raw)
+    if payment.is_void:
+        flash("This payment was voided, so its email cannot be changed.", "error")
+        return back
+    if not email:
+        flash("Enter a valid email address, e.g. accounts@vendor.com.", "error")
+        return back
+    old = payment.vendor_email
+    changed = []
+    if old != email:
+        payment.vendor_email = email
+        changed.append(f"invoice {payment.invoice_no}")
+    vehicles = []
+    if request.form.get("update_vehicle") and current_user.can("edit_vehicles"):
+        vehicle = Vehicle.query.filter_by(number=payment.vehicle_number).first()
+        if vehicle is not None:
+            vehicles.append(vehicle)
+            # the vendor's other vehicles that still have the old (wrong or missing) address
+            if request.form.get("update_vendor") and vehicle.fleet_partner:
+                same = Vehicle.query.filter(db.func.lower(db.func.trim(Vehicle.fleet_partner)) == vehicle.fleet_partner.strip().lower(),
+                                            Vehicle.id != vehicle.id).all()
+                vehicles += [v for v in same if (v.vendor_email or "") == (old or "") or not v.vendor_email]
+        moved = [v for v in vehicles if v.vendor_email != email]
+        for v in moved:
+            v.vendor_email = email
+        if moved:
+            changed.append(f"vehicle{'s' if len(moved) != 1 else ''} {', '.join(v.number for v in moved)}")
+    if not changed:
+        flash(f"The email is already {email}.", "info")
+    else:
+        audit("email_change", f"Vendor email for {payment.vehicle_number} changed from {old or 'none'} to {email} "
+                              f"({'; '.join(changed)})",
+              {"payment": payment.invoice_no, "old": old, "new": email, "changed": changed}, commit=False)
+        db.session.commit()
+        flash(f"Email changed to {email} on {' and '.join(changed)}.", "success")
+    if request.form.get("send"):
+        pay.send_invoice(payment)
+        _flash_email(payment)
+    return back
+
+
 @bp.route("/payments/<int:payment_id>/void", methods=["POST"])
 @admin_required
 def void(payment_id: int):
@@ -174,6 +229,7 @@ def void(payment_id: int):
         audit("payment_void", f"Voided {payment.invoice_no} ({payment.vehicle_number}, \u20b9{payment.amount:,.2f})",
               {"invoice": payment.invoice_no, "vehicle": payment.vehicle_number, "amount": payment.amount, "reason": reason})
         flash(f"{payment.invoice_no} voided. Its days are pending again and their trips can be changed."
-              + (f" Its {had_fines} fine{'s' if had_fines != 1 else ''} will be deducted from the next payment instead." if had_fines else ""),
+              + (f" Its {had_fines} fine{'s' if had_fines != 1 else ''} will be deducted from the next payment instead." if had_fines else "")
+              + (" Its extra amounts are waiting again." if payment.extra_amount else ""),
               "info")
     return redirect(url_for("payments.detail", payment_id=payment.id))

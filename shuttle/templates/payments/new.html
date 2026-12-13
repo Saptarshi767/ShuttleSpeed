@@ -7,7 +7,7 @@
 {% block lede %}Pending days between {{ period.start.strftime('%d %b') }} and {{ period.end.strftime('%d %b %Y') }}. Days already paid are left out.{% endblock %}
 {% block actions %}<a class="btn btn-quiet" href="{{ url_for('main.vehicle_statement', number=number, **range_args) }}">Back to statement</a>{% endblock %}
 {% block content %}
-{% if not lines %}
+{% if not lines and not s.extras %}
 <section class="panel">
   {{ empty_state("Nothing pending", "Every priced day for " ~ number ~ " in these dates is already paid, or has no payable trips.", url_for('payments.history', q=number), "See payments for " ~ number) }}
 </section>
@@ -23,7 +23,7 @@
 {% endif %}
 <div class="split split-wide-left">
   <section class="panel" aria-labelledby="days-h">
-    <div class="panel-head"><h2 id="days-h">What this payment covers</h2><span class="note">{{ lines|length }} day{{ 's' if lines|length != 1 }}</span></div>
+    <div class="panel-head"><h2 id="days-h">What this payment covers</h2><span class="note">{{ lines|length }} day{{ 's' if lines|length != 1 }}{% if s.extras %}, {{ s.extras|length }} extra amount{{ 's' if s.extras|length != 1 }}{% endif %}</span></div>
     <div class="table-wrap">
       <table class="table">
         <thead><tr><th scope="col">Day</th><th scope="col">Settled as</th><th scope="col" class="num">Trips</th><th scope="col" class="num">Passengers</th><th scope="col" class="num">Fixed</th><th scope="col" class="num">Capacity-wise</th><th scope="col" class="num">Amount</th></tr></thead>
@@ -39,8 +39,16 @@
             <td class="num strong">{{ money(c.total, 2) }}</td>
           </tr>
         {% endfor %}
+        {% for e in s.extras %}
+          <tr>
+            <td class="nowrap">{{ e.extra_date.strftime('%a %d %b') }}</td>
+            <td><span class="tag tag-fixed">Extra amount</span></td>
+            <td colspan="4">{{ e.reason }}{% if e.note %}<span class="sub">{{ e.note }}</span>{% endif %}</td>
+            <td class="num strong pos">+ {{ money(e.amount, 2) }}</td>
+          </tr>
+        {% endfor %}
         </tbody>
-        <tfoot><tr><td colspan="6">Gross billing</td><td class="num">{{ money(total, 2) }}</td></tr></tfoot>
+        <tfoot><tr><td colspan="6">Gross billing</td><td class="num">{{ money(s.gross, 2) }}</td></tr></tfoot>
       </table>
     </div>
   </section>
@@ -54,6 +62,10 @@
     <div class="panel-body">
       <div class="pay-amount"><span class="label">Net payable</span><span class="figure" data-out="net">{{ money(s.net, 2) }}</span></div>
       <dl class="ledger pay-breakdown">
+        {% if s.extras %}
+        <div><dt>Days<small>{{ lines|length }} day{{ 's' if lines|length != 1 }}</small></dt><span class="leader"></span><dd>{{ money(s.days_total, 2) }}</dd></div>
+        <div><dt>Extra amounts<small><a href="{{ url_for('extras.extras', q=number) }}">{{ s.extras|length }} added</a></small></dt><span class="leader"></span><dd class="pos">+ {{ money(s.extra_total, 2) }}</dd></div>
+        {% endif %}
         <div><dt>Gross billing</dt><span class="leader"></span><dd>{{ money(s.gross, 2) }}</dd></div>
         <div class="minus"><dt>Less fines<small>{{ s.fines|length }} waiting for this vehicle</small></dt><span class="leader"></span><dd data-out="fines">- {{ money(s.fine_total, 2) }}</dd></div>
         <div class="minus"><dt>Less TDS @ {{ '%g'|format(s.tds_rate) }}%<small>{{ vehicle.vendor_type_label if vehicle else 'Individual' }} vendor, on gross billing</small></dt><span class="leader"></span><dd>- {{ money(s.tds, 2) }}</dd></div>
@@ -72,7 +84,7 @@
       <dl class="terms pay-vendor">
         <dt>Vendor</dt><dd>{{ vehicle.fleet_partner if vehicle and vehicle.fleet_partner else '—' }}</dd>
         <dt>Vendor type</dt><dd>{{ vehicle.vendor_type_label if vehicle else 'Individual' }}{% if vehicle %} · <a href="{{ url_for('fleet.vehicle_edit', vehicle_id=vehicle.id) }}">change</a>{% endif %}</dd>
-        <dt>Email</dt><dd>{% if has_email %}{{ vehicle.vendor_email }}{% else %}<span class="neg">Not set</span>{% endif %}</dd>
+        <dt>Email</dt><dd>{% if has_email %}{{ vehicle.vendor_email }}{% if current_user.can('edit_vehicles') %} · <a href="{{ url_for('fleet.vehicle_edit', vehicle_id=vehicle.id) }}#vendor_email">correct</a>{% endif %}{% else %}<span class="neg">Not set</span>{% endif %}</dd>
         <dt>Phone</dt><dd>{{ vehicle.vendor_phone if vehicle and vehicle.vendor_phone else '—' }}</dd>
       </dl>
       {% if vehicle and not has_email %}<p class="small-note"><a href="{{ url_for('fleet.vehicle_edit', vehicle_id=vehicle.id) }}">Add the vendor email</a> to send the invoice. You can still record the payment now and email it later.</p>{% endif %}

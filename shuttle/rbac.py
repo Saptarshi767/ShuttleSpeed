@@ -30,6 +30,9 @@ PERMISSIONS: list[tuple[str, str, str, str]] = [
     ("view_fines", "Settlement", "Fines imposed", "See fines and their status"),
     ("impose_fines", "Settlement", "Impose fines", "Impose fines and email fine notices"),
     ("cancel_fines", "Settlement", "Cancel fines", "Cancel a fine that is waiting"),
+    ("view_extras", "Settlement", "Extra amounts", "See extra amounts added to vehicles and their status"),
+    ("add_extras", "Settlement", "Add extra amounts", "Add an extra amount, with a reason, to a vehicle's pay"),
+    ("cancel_extras", "Settlement", "Cancel extra amounts", "Cancel an extra amount that is waiting"),
     ("upload_files", "Data", "Upload files", "Upload vehicle, trip and revenue files"),
     ("view_vehicles", "Data", "Vehicles", "See the vehicle list and terms"),
     ("edit_vehicles", "Data", "Change vehicles", "Add, edit and bulk-update vehicles"),
@@ -45,8 +48,12 @@ LABELS = {p[0]: p[2] for p in PERMISSIONS}
 
 # what "Accounts staff" could do before roles existed
 STAFF_DEFAULT = [k for k in PERMISSION_KEYS if k not in
-                 ("delete_trips", "void_payments", "cancel_fines", "delete_vehicles", "delete_routes",
+                 ("delete_trips", "void_payments", "cancel_fines", "cancel_extras", "delete_vehicles", "delete_routes",
                   "payment_rules", "fine_reasons")]
+
+# permissions added after roles were set up -> the existing permission that grants them once to
+# every role that has it (models.ensure_default_roles)
+NEW_PERMISSIONS = {"view_extras": "view_fines", "add_extras": "impose_fines", "cancel_extras": "cancel_fines"}
 
 # endpoint -> permission, or (permission for GET/HEAD, permission for other methods)
 ENDPOINTS: dict[str, str | tuple[str, str]] = {
@@ -58,6 +65,7 @@ ENDPOINTS: dict[str, str | tuple[str, str]] = {
     "trips.trip_new": "edit_trips",
     "trips.trip_edit": ("view_trips", "edit_trips"),
     "trips.toggle_exclude": "edit_trips",
+    "trips.set_rule": "edit_trips",
     "trips.trip_delete": "delete_trips",
     "trips.uploads": "upload_files",
     "trips.upload_template": "upload_files",
@@ -67,11 +75,14 @@ ENDPOINTS: dict[str, str | tuple[str, str]] = {
     "payments.email_preview": "view_payments",
     "payments.new": "make_payments",
     "payments.email": "make_payments",
+    "payments.change_email": "make_payments",
     "payments.void": "void_payments",
     "fines.fines": ("view_fines", "impose_fines"),
     "fines.notify": "impose_fines",
     "fines.cancel": "cancel_fines",
     "fines.reasons": "fine_reasons",
+    "extras.extras": ("view_extras", "add_extras"),
+    "extras.cancel": "cancel_extras",
     "fleet.vehicles": "view_vehicles",
     "fleet.vehicle_new": "edit_vehicles",
     "fleet.vehicle_edit": ("view_vehicles", "edit_vehicles"),
@@ -97,7 +108,8 @@ OPEN = {"static", "healthz", "auth.setup", "auth.login", "auth.code_login", "aut
 # where to land after signing in, first allowed wins
 HOME_ORDER = [("view_dashboard", "main.dashboard"), ("view_report", "main.payment_report"),
               ("view_payments", "payments.history"), ("view_vehicles", "fleet.vehicles"),
-              ("view_trips", "trips.ledger"), ("view_fines", "fines.fines"), ("upload_files", "trips.uploads"),
+              ("view_trips", "trips.ledger"), ("view_fines", "fines.fines"), ("view_extras", "extras.extras"),
+              ("upload_files", "trips.uploads"),
               ("view_routes", "fleet.routes"), ("payment_rules", "admin.settings"), ("fine_reasons", "fines.reasons")]
 
 

@@ -37,9 +37,9 @@ def _validate_settings(form) -> tuple[dict, list[str]]:
     for key, label in (("morning_cutoff", "Morning cut-off"), ("evening_cutoff", "Evening cut-off")):
         value = to_time(form.get(key))
         if value is None:
-            errors.append(f"{label} must be a time like 10:00.")
+            errors.append(f"{label} must be a time like 10:35 AM.")
         else:
-            values[key] = value.strftime("%H:%M")
+            values[key] = value.strftime("%H:%M")   # stored on the 24-hour clock; shown as 10:35 AM
     threshold = to_int(form.get("large_vehicle_threshold"))
     if threshold is None or threshold < 1:
         errors.append("Large vehicle threshold must be a seat count.")

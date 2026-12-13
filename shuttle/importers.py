@@ -543,7 +543,7 @@ def _zero_missing(days: set, seen: set, result: ImportResult) -> None:
     for t in zeroed:
         t.paid_passengers = 0
     if zeroed:
-        shown = ", ".join(f"{t.trip_code} ({t.vehicle_number} {t.trip_date:%d %b} {t.trip_time:%H:%M}, "
+        shown = ", ".join(f"{t.trip_code} ({t.vehicle_number} {t.trip_date:%d %b} {billing.fmt_time(t.trip_time)}, "
                           f"{t.seats_booked} booked)" for t in zeroed[:5])
         result.note(f"{len(zeroed)} trip{'s' if len(zeroed) != 1 else ''} on these dates had no bookings in the file "
                     f"and now count 0 actual passengers: {shown}{' ...' if len(zeroed) > 5 else ''}")
@@ -638,8 +638,8 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
                 stricter = (item[key] <= limits.morning_cutoff) if key == "first_by" else (item[key] >= limits.evening_cutoff)
                 if stricter:
                     rule = limits.morning_cutoff if key == "first_by" else limits.evening_cutoff
-                    result.note(f"{number}: {label} {item[key]:%H:%M} would not widen the Payment rules time "
-                                f"({rule:%H:%M}) and was skipped")
+                    result.note(f"{number}: {label} {billing.fmt_time(item[key])} would not widen the Payment rules time "
+                                f"({billing.fmt_time(rule)}) and was skipped")
                     item[key] = None
         if item["sat"] is None:
             sat = to_float(g(row, c["sat"]))
@@ -722,6 +722,12 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
             vehicle.vendor_type = item["vtype"]
         elif not vehicle.vendor_type:
             vehicle.vendor_type = "INDIVIDUAL"
+        # "Above 27 all vehicles are capacity wise", whatever the file's status or remark says
+        if vehicle.payment_status == billing.FIXED and billing.is_large(vehicle.capacity, rules):
+            vehicle.payment_status = billing.CAPACITY
+            result.note(f"{number}: {vehicle.capacity} seats, so paid capacity-wise (above "
+                        f"{rules.large_vehicle_threshold} seats)" + (f"; \u201c{item['remark']}\u201d not applied"
+                                                                   if item["remark"] and FIXED_REMARK_RE.search(item["remark"]) else ""))
     _ensure_routes(routes, result)
     db.session.commit()
     return result

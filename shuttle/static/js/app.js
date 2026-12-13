@@ -193,11 +193,24 @@
 
   // ---- only one "no pay" popover open at a time; Escape closes it ----
   var pops = document.querySelectorAll("details.pop");
+  // a popover that would be cut off at the bottom of its scrolling table (or the window) opens upwards instead
+  function placePop(d) {
+    d.classList.remove("pop-up");
+    var body = d.querySelector(".pop-body");
+    if (!body) return;
+    var box = d.closest(".table-scroll");
+    if (box && window.getComputedStyle(box).overflowY === "visible") box = null;
+    var top = box ? box.getBoundingClientRect().top : 0;
+    var limit = box ? box.getBoundingClientRect().bottom : window.innerHeight;
+    var b = body.getBoundingClientRect(), s = d.getBoundingClientRect();
+    if (b.bottom > limit && s.top - top > b.height + 8) d.classList.add("pop-up");
+  }
   pops.forEach(function (d) {
     d.addEventListener("toggle", function () {
       if (!d.open) return;
       pops.forEach(function (o) { if (o !== d) o.open = false; });
-      var field = d.querySelector("input:not([type=hidden]), button[type=submit]");
+      placePop(d);
+      var field = d.querySelector("input:checked") || d.querySelector("input:not([type=hidden]), button[type=submit]");
       if (field) field.focus();
     });
   });

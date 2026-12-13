@@ -86,7 +86,7 @@
       <ul class="recent-audit">
         {% for e in recent %}
         <li><span class="tag {{ 'tag-danger' if e.action == 'data_delete' else ('tag-capacity' if e.action == 'data_delete_refused' else 'tag-plain') }}">{{ e.label }}</span>
-          <span class="sub">{{ e.created_at|ist }} IST · {{ e.user_name or 'Unknown' }}</span><span class="sub">{{ e.summary }}</span></li>
+          <span class="sub">{{ e.created_at|ist }} · {{ e.user_name or 'Unknown' }}</span><span class="sub">{{ e.summary }}</span></li>
         {% endfor %}
       </ul>
     </div>

@@ -284,7 +284,8 @@ tr.is-excluded .amount { text-decoration: line-through; }
 .strip-trip.up .t { top: -18px; }
 .strip-trip.down .t { top: 22px; }
 .strip-scale { position: absolute; left: 0; right: 0; top: 62px; height: 14px; }
-.strip-scale span { position: absolute; transform: translateX(-50%); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.strip-scale span { position: absolute; transform: translateX(-50%); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.table td.mono-num { white-space: nowrap; }
 .strip-scale span.cut { color: var(--capacity); font-weight: 700; }
 .strip-legend { display: flex; flex-wrap: wrap; gap: var(--s2) var(--s4); font-size: var(--text-sm); color: var(--ink-2); }
 .strip-legend span { display: inline-flex; align-items: center; gap: 6px; }
@@ -378,6 +379,10 @@ tr.is-excluded .amount { text-decoration: line-through; }
 .pop summary::-webkit-details-marker { display: none; }
 .pop-body { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: 320px; display: grid; gap: var(--s2); padding: var(--s3); background: var(--sheet); border: 1px solid var(--rule-strong); border-radius: var(--r); box-shadow: var(--overlay); }
 .pop-body p { font-size: var(--text-sm); color: var(--ink-2); }
+/* text in a popover wraps even inside a nowrap cell (amount columns) */
+.pop-body { white-space: normal; }
+/* opened near the bottom of a scrolling table: shown above its button instead (app.js) */
+.pop.pop-up .pop-body { top: auto; bottom: calc(100% + 6px); }
 .pager { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: var(--s3) var(--s5); border-top: 1px solid var(--rule); font-size: 14px; color: var(--muted); }
 .bulk { display: none; flex-wrap: wrap; gap: var(--s2); align-items: center; padding: var(--s3) var(--s5); border-bottom: 1px solid var(--rule); background: var(--sheet-alt); }
 .bulk.is-on { display: flex; }
@@ -548,10 +553,12 @@ a.tag-link:hover { text-decoration: underline; }
 .row-actions { display: flex; justify-content: flex-end; gap: 2px; margin-top: 4px; }
 .row-actions .btn-sm { min-height: 26px; padding: 0 6px; font-size: 12.5px; }
 .row-actions .pop-body { text-align: left; }
+/* the ledger is paged (50 vehicle-days), so it grows the page instead of scrolling inside the panel:
+   a trip's Pay rule popover is never cut off at the bottom of the table */
+.ledger-wrap.table-scroll { max-height: none; overflow: visible; }
+.table-scroll > .table.ledger-table { min-width: 0; }
 /* phones: each trip becomes a short card under its vehicle-day header, nothing scrolls sideways */
 @media (max-width: 720px) {
-  .ledger-wrap.table-scroll { max-height: none; overflow: visible; }
-  .table-scroll > .table.ledger-table { min-width: 0; }
   .ledger-table, .ledger-table tbody, .ledger-table tr, .ledger-table th, .ledger-table td { display: block; }
   .ledger-table .day-row th { white-space: normal; }
   .day-end { margin-left: 0; width: 100%; justify-content: space-between; }
@@ -615,6 +622,14 @@ a.tag-link:hover { text-decoration: underline; }
 .fines-layout .actions { flex-direction: column; align-items: flex-end; gap: 4px; }
 .fines-layout .table td, .fines-layout .table th { padding-left: 12px; padding-right: 12px; }
 @media (max-width: 1100px) { .fines-layout { grid-template-columns: minmax(0, 1fr); } }
+/* trip ledger "Pay rule" popover: special cases for one trip */
+.pay-rule .rule-pick { display: grid; gap: 2px; margin: 0; padding: 0; border: 0; }
+.pay-rule .rule-pick .check { font-weight: 500; align-items: flex-start; min-height: 28px; }
+.pay-rule .rule-pick .check input { margin-top: 2px; flex: none; }
+.pay-rule .rule-pick .check .sub { font-size: var(--text-xs); }
+.tag.special-case { margin-left: 4px; }
+.sub.special-case { color: var(--brand); font-weight: 600; }
+.ledger .pos { color: var(--brand); }
 .money-input .input + span { border-right: 1px solid var(--rule-strong); border-left: 0; border-radius: 0 var(--r) var(--r) 0; }
 .money-input .input:first-child { border-radius: var(--r) 0 0 var(--r); }
 .mail-path { word-break: break-all; padding: var(--s2) var(--s3); background: var(--sheet); border: 1px solid var(--rule); border-radius: var(--r-sm); }

@@ -136,7 +136,7 @@ def _holds() -> Group | None:
         href=url_for("trips.ledger", category="excluded", **{"from": first.isoformat(), "to": last.isoformat()}),
         link_text="Open in the trip ledger", count=count,
         items=[Item(plate=t.vehicle_number,
-                    detail=f"{t.trip_date:%a %d %b}, {t.trip_time:%H:%M}" + (f" · {t.remark}" if t.remark else ""),
+                    detail=f"{t.trip_date:%a %d %b}, {billing.fmt_time(t.trip_time)}" + (f" · {t.remark}" if t.remark else ""),
                     href=url_for("trips.ledger", vehicle=t.vehicle_number,
                                  **{"from": t.trip_date.isoformat(), "to": t.trip_date.isoformat()}))
                for t in latest],

@@ -70,14 +70,15 @@
             {% if hit and calc and (hit.amount - calc.total)|abs > 0.005 %}<div class="day-warn" title="The invoice keeps the amount worked out when it was paid. Void and pay again to use today's figures.">Paid {{ money(hit.amount, 2) }} for this day; today's rules give {{ money(calc.total, 2) }}.</div>{% endif %}
           </th>
         </tr>
+        {% set fixed_day = calc and calc.result.mode != 'CAPACITY_VEHICLE' %}
         {% for trip, line, _ in g.rows %}
         <tr class="{{ 'is-excluded' if trip.excluded }}">
-          <td class="strong mono-num c-time">{{ trip.trip_time.strftime('%H:%M') }}</td>
+          <td class="strong mono-num c-time">{{ trip.trip_time|t12 }}</td>
           <td class="c-trip"><span class="code">{{ trip.trip_code }}</span><span class="sub">{{ trip.route_name or 'No route' }}</span></td>
           {% set pax = billing.passenger_count(trip.seats_booked, trip.paid_passengers, period.rules.basis) %}
           <td class="num c-pax" data-label="Passengers">{{ pax }}{% if trip.seat_capacity %}<span class="muted"> / {{ trip.seat_capacity }}</span>{% endif %}{% if pax != trip.seats_booked %}<span class="sub" title="Seats booked in the trip file">{{ trip.seats_booked }} booked</span>{% elif line and not trip.excluded and trip.paid_passengers is none and period.rules.basis == billing.BASIS_PAID_PASSENGERS %}<span class="sub pax-missing" title="No actual passenger count yet, so this trip is paid on seats booked. Upload the Time Wise file.">no Time Wise count</span>{% endif %}</td>
           {% if period.has_revenue %}<td class="num c-rev" data-label="Revenue">{{ money(trip.revenue) }}</td>{% endif %}
-          <td class="priced c-priced">{{ category_badge(line) }}{% if not line %}<span class="sub">{{ trip.status|capitalize }}: status is not billable</span>{% else %}<span class="sub">{{ line.reason }}</span>{% endif %}{% if trip.remark %}<span class="sub">Note: {{ trip.remark }}</span>{% endif %}</td>
+          <td class="priced c-priced">{{ category_badge(line) }}{% if line and line.special %} <span class="tag tag-plain special-case">Special case</span>{% endif %}{% if not line %}<span class="sub">{{ trip.status|capitalize }}: status is not billable</span>{% else %}<span class="sub">{{ line.reason }}</span>{% endif %}{% if trip.remark %}<span class="sub">Note: {{ trip.remark }}</span>{% endif %}</td>
           <td class="num c-amount">
             <span class="strong amount">{{ money(line.amount, 2) if line else '—' }}</span>
             <div class="row-actions">
@@ -86,20 +87,23 @@
               {% elif not can_edit %}
               <a class="btn btn-quiet btn-sm" href="{{ url_for('trips.trip_edit', trip_id=trip.id) }}" aria-label="View trip {{ trip.trip_code }}">View</a>
               {% else %}
+              {% set cur = 'none' if trip.excluded else (trip.pay_rule if trip.pay_rule in billing.TRIP_RULES else 'rules') %}
               <details class="pop">
-                <summary class="btn btn-quiet btn-sm">{{ 'No pay' if not trip.excluded else 'Include' }}</summary>
-                <form class="pop-body" method="post" action="{{ url_for('trips.toggle_exclude', trip_id=trip.id) }}">
+                <summary class="btn btn-quiet btn-sm">Pay rule</summary>
+                <form class="pop-body pay-rule" method="post" action="{{ url_for('trips.set_rule', trip_id=trip.id) }}">
                   <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
                   <input type="hidden" name="next" value="{{ request.full_path }}">
-                  {% if not trip.excluded %}
-                  <p>Pay nothing for {{ trip.vehicle_number }} at {{ trip.trip_time.strftime('%H:%M') }}. The other trips that day are re-priced, and the day's pending amount drops to match.</p>
+                  <p>How the {{ trip.trip_time|t12 }} trip of {{ trip.vehicle_number }} is paid. The other trips that day are re-priced to match.</p>
+                  <fieldset class="rule-pick">
+                    <legend class="sr-only">Pay this trip</legend>
+                    <label class="check"><input type="radio" name="payment" value="rules" {{ 'checked' if cur == 'rules' }}> As the payment rules say</label>
+                    {% if fixed_day %}<label class="check"><input type="radio" name="payment" value="FIXED" {{ 'checked' if cur == 'FIXED' }}> <span>Special case: fixed<span class="sub">Its start time is not checked. Only a first or last trip takes the fixed amount.</span></span></label>{% endif %}
+                    <label class="check"><input type="radio" name="payment" value="CAPACITY" {{ 'checked' if cur == 'CAPACITY' }}> Special case: capacity-wise</label>
+                    <label class="check"><input type="radio" name="payment" value="none" {{ 'checked' if cur == 'none' }}> No payment</label>
+                  </fieldset>
                   <label class="sr-only" for="reason-{{ trip.id }}">Reason</label>
-                  <input class="input input-sm" id="reason-{{ trip.id }}" name="remark" placeholder="Reason, e.g. vehicle reported late">
-                  <button class="btn btn-danger btn-sm" type="submit">Mark no payment</button>
-                  {% else %}
-                  <p>Include this trip in payment again? The day is re-priced with it.</p>
-                  <button class="btn btn-primary btn-sm" type="submit">Include trip</button>
-                  {% endif %}
+                  <input class="input input-sm" id="reason-{{ trip.id }}" name="reason" maxlength="200" value="{{ trip.rule_note or (trip.remark if trip.excluded else '') or '' }}" placeholder="Reason, e.g. late start approved">
+                  <button class="btn btn-primary btn-sm" type="submit">Save</button>
                 </form>
               </details>
               <a class="btn btn-quiet btn-sm" href="{{ url_for('trips.trip_edit', trip_id=trip.id) }}" aria-label="Edit trip {{ trip.trip_code }}">Edit</a>

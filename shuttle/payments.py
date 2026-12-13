@@ -20,7 +20,8 @@ from flask import current_app
 
 from . import mailer
 from .extensions import db
-from .models import VENDOR_TYPES, Fine, Payment, PaymentDay, Vehicle, get_settings, tds_rate, utcnow
+from .models import (VENDOR_TYPES, ExtraAmount, Fine, Payment, PaymentDay, Vehicle, get_settings, tds_rate,
+                     utcnow)
 
 
 # --------------------------------------------------------------------------- balances
@@ -46,6 +47,7 @@ class Balance:
     pending: float = 0.0
     unpaid_days: list = field(default_factory=list)
     invoices: dict = field(default_factory=dict)   # day -> invoice_no
+    waiting_extras: int = 0                         # extra amounts in the period not paid yet
 
     @property
     def payout(self) -> float:
@@ -53,7 +55,8 @@ class Balance:
 
 
 def balances(period) -> tuple[dict[str, Balance], Balance]:
-    """Paid and pending per vehicle for a reports.Period, plus the overall total."""
+    """Paid and pending per vehicle for a reports.Period, plus the overall total. Extra amounts
+    dated in the period count like a day: paid once on a payment, pending until then."""
     paid = paid_days(period.start, period.end, [s.number for s in period.vehicles])
     out: dict[str, Balance] = {}
     for s in period.vehicles:
@@ -66,12 +69,19 @@ def balances(period) -> tuple[dict[str, Balance], Balance]:
             elif calc.total > 0:
                 b.pending += calc.total
                 b.unpaid_days.append(day)
+        for extra in s.extras:
+            if extra.payment_id:
+                b.paid += extra.amount
+            else:
+                b.pending += extra.amount
+                b.waiting_extras += 1
     total = Balance()
     for b in out.values():
         b.paid, b.pending = round(b.paid, 2), round(b.pending, 2)
         b.unpaid_days.sort()
         total.paid += b.paid
         total.pending += b.pending
+        total.waiting_extras += b.waiting_extras
     total.paid, total.pending = round(total.paid, 2), round(total.pending, 2)
     return out, total
 
@@ -113,47 +123,69 @@ def outstanding_fine_totals(numbers: list[str] | None = None) -> dict[str, float
     return totals
 
 
+def waiting_extras(number: str, start: date, end: date) -> list[ExtraAmount]:
+    """Extra amounts of `number` dated between start and end that are not paid or cancelled.
+    A payment for those dates adds them to the gross billing."""
+    return (ExtraAmount.query.filter(ExtraAmount.vehicle_number == number, ExtraAmount.payment_id.is_(None),
+                                     ExtraAmount.cancelled_at.is_(None), ExtraAmount.extra_date >= start,
+                                     ExtraAmount.extra_date <= end)
+            .order_by(ExtraAmount.extra_date, ExtraAmount.id).all())
+
+
 @dataclass
 class Settlement:
-    """Gross billing, less fines and TDS, for one payment."""
+    """Billing for the days, plus extra amounts (= gross billing), less fines and TDS, for one payment."""
     gross: float
     fines: list
     fine_total: float
     vendor_type: str
     tds_rate: float
     tds: float
+    extras: list = field(default_factory=list)
+    extra_total: float = 0.0
+
+    @property
+    def days_total(self) -> float:
+        return round(self.gross - self.extra_total, 2)
 
     @property
     def net(self) -> float:
         return round(self.gross - self.fine_total - self.tds, 2)
 
 
-def settle(gross: float, fines: list[Fine], vendor_type: str | None) -> Settlement:
-    """TDS is worked out on the gross billing (before fines) and rounded to the rupee."""
+def settle(billing_total: float, fines: list[Fine], vendor_type: str | None,
+           extras: list[ExtraAmount] | None = None) -> Settlement:
+    """Gross billing = the days' billing + extra amounts. TDS is worked out on the gross billing
+    (before fines) and rounded to the rupee."""
     vtype = vendor_type if vendor_type in VENDOR_TYPES else "INDIVIDUAL"
     rate = tds_rate(vtype)
-    gross = round(gross, 2)
+    extras = list(extras or [])
+    extra_total = round(sum(e.amount for e in extras), 2)
+    gross = round(billing_total + extra_total, 2)
     return Settlement(gross=gross, fines=fines, fine_total=round(sum(f.amount for f in fines), 2),
-                      vendor_type=vtype, tds_rate=rate, tds=float(round(gross * rate / 100)))
+                      vendor_type=vtype, tds_rate=rate, tds=float(round(gross * rate / 100)),
+                      extras=extras, extra_total=extra_total)
 
 
 def record_payment(number: str, start: date, end: date, paid_on: date, reference: str | None,
                    note: str | None, user_id: int | None, fine_ids: list[int] | None = None) -> Payment:
-    """Pay the pending days of `number`. `fine_ids` are the outstanding fines to deduct
-    (None deducts all of them)."""
+    """Pay the pending days of `number` and its waiting extra amounts in these dates. `fine_ids`
+    are the outstanding fines to deduct (None deducts all of them)."""
     _, _, vehicle, lines = unpaid_lines(number, start, end)
-    if not lines:
+    extras = waiting_extras(number, start, end)
+    if not lines and not extras:
         raise PaymentError(f"Nothing left to pay for {number} between {start:%d %b} and {end:%d %b %Y}.")
     fines = outstanding_fines(number)
     if fine_ids is not None:
         fines = [f for f in fines if f.id in set(fine_ids)]
+    covered = [c.day for c in lines] + [e.extra_date for e in extras]
     payment = Payment(
         vehicle_number=number,
         vendor_name=vehicle.fleet_partner if vehicle else None,
         vendor_email=vehicle.vendor_email if vehicle else None,
         vendor_phone=vehicle.vendor_phone if vehicle else None,
         route_name=vehicle.route_name if vehicle else None,
-        period_start=lines[0].day, period_end=lines[-1].day,
+        period_start=min(covered), period_end=max(covered),
         paid_on=paid_on, reference=reference or None, note=note or None, paid_by_id=user_id,
     )
     for calc in lines:
@@ -167,29 +199,34 @@ def record_payment(number: str, start: date, end: date, paid_on: date, reference
     payment.passengers = sum(d.passengers for d in payment.days)
     payment.fixed_amount = round(sum(d.fixed_amount for d in payment.days), 2)
     payment.capacity_amount = round(sum(d.capacity_amount for d in payment.days), 2)
-    s = settle(sum(d.amount for d in payment.days), fines, vehicle.vendor_type if vehicle else None)
+    s = settle(sum(d.amount for d in payment.days), fines, vehicle.vendor_type if vehicle else None, extras)
     if s.net < 0:
         raise PaymentError(f"Fines (\u20b9{s.fine_total:,.2f}) and TDS (\u20b9{s.tds:,.2f}) are more than the "
                            f"billing (\u20b9{s.gross:,.2f}). Untick some fines to deduct them from a later payment.")
-    payment.gross_amount, payment.fine_amount = s.gross, s.fine_total
+    payment.gross_amount, payment.fine_amount, payment.extra_amount = s.gross, s.fine_total, s.extra_total
     payment.vendor_type, payment.tds_rate, payment.tds_amount = s.vendor_type, s.tds_rate, s.tds
     payment.amount = s.net
     db.session.add(payment)
     db.session.flush()
     for f in fines:
         f.payment_id = payment.id
+    for e in extras:
+        e.payment_id = payment.id
     payment.invoice_no = f"INV-{paid_on:%Y%m}-{payment.id:04d}"
     db.session.commit()
     return payment
 
 
 def void_payment(payment: Payment, user_id: int, reason: str) -> None:
-    """Void a payment: its days become pending again and its fines outstanding again."""
+    """Void a payment: its days become pending again, its fines outstanding again and its extra
+    amounts waiting again."""
     payment.voided_at = utcnow()
     payment.voided_by_id = user_id
     payment.void_reason = reason[:200] or None
     for f in list(payment.fines):
         f.payment_id = None
+    for e in list(payment.extras):
+        e.payment_id = None
     db.session.commit()
 
 
@@ -272,9 +309,10 @@ def invoice_pdf(payment: Payment) -> bytes:
     # day lines
     widths = [30, 14, 20, 58, 0]
     pdf.set_fill_color(240, 243, 249); pdf.set_font(face, "B", 9); pdf.set_text_color(*navy)
-    for w, h, align in zip(widths, ["Date", "Trips", "Passengers", "How the day was priced", "Amount"],
-                           ["L", "R", "R", "L", "R"]):
-        pdf.cell(w or 0, 7, h, fill=True, align=align, new_x="RIGHT" if w else "LMARGIN", new_y="TOP" if w else "NEXT")
+    if payment.days:
+        for w, h, align in zip(widths, ["Date", "Trips", "Passengers", "How the day was priced", "Amount"],
+                               ["L", "R", "R", "L", "R"]):
+            pdf.cell(w or 0, 7, h, fill=True, align=align, new_x="RIGHT" if w else "LMARGIN", new_y="TOP" if w else "NEXT")
     pdf.set_text_color(*ink)
     for d in payment.days:
         pdf.set_font(face, "", 8.5)
@@ -295,6 +333,26 @@ def invoice_pdf(payment: Payment) -> bytes:
         pdf.cell(0, 7, _inr(d.amount, rupee), align="R")
         pdf.set_y(y + row_h)
         pdf.set_draw_color(224, 228, 237); pdf.line(16, pdf.get_y(), 194, pdf.get_y())
+
+    # extra amounts added on this invoice
+    if payment.extras:
+        pdf.ln(5)
+        if pdf.get_y() + 14 + 7 * len(payment.extras) > pdf.page_break_trigger:
+            pdf.add_page()
+        pdf.set_font(face, "B", 10); pdf.set_text_color(*navy)
+        pdf.cell(0, 6, "Extra amounts added", new_x="LMARGIN", new_y="NEXT")
+        pdf.set_fill_color(240, 243, 249); pdf.set_font(face, "B", 9); pdf.set_text_color(*navy)
+        for w, h, align in zip([30, 52, 70, 0], ["Date", "Reason", "Details", "Amount"], ["L", "L", "L", "R"]):
+            pdf.cell(w or 0, 7, h, fill=True, align=align, new_x="RIGHT" if w else "LMARGIN", new_y="TOP" if w else "NEXT")
+        for e in payment.extras:
+            pdf.set_font(face, "", 9.5); pdf.set_text_color(*ink)
+            pdf.cell(30, 7, f"{e.extra_date:%d %b %Y}")
+            pdf.cell(52, 7, (e.reason or "")[:34])
+            pdf.set_font(face, "", 8.5); pdf.set_text_color(*muted)
+            pdf.cell(70, 7, (e.note or "")[:52])
+            pdf.set_font(face, "B", 9.5); pdf.set_text_color(*navy)
+            pdf.cell(0, 7, "+ " + _inr(e.amount, rupee), align="R", new_x="LMARGIN", new_y="NEXT")
+            pdf.set_draw_color(224, 228, 237); pdf.line(16, pdf.get_y(), 194, pdf.get_y())
 
     # fines deducted on this invoice
     if payment.fines:
@@ -322,8 +380,10 @@ def invoice_pdf(payment: Payment) -> bytes:
         pdf.add_page()
     tds_label = f"Less TDS @ {payment.tds_rate:g}%" + (f" ({payment.vendor_type_label})" if payment.vendor_type else "")
     rows = [("Fixed amounts", payment.fixed_amount, "plain"),
-            ("Capacity-wise", payment.capacity_amount, "plain"),
-            ("Gross billing", payment.gross, "sub")]
+            ("Capacity-wise", payment.capacity_amount, "plain")]
+    if payment.extra_amount:
+        rows.append((f"Extra amounts ({len(payment.extras)})", payment.extra_amount, "plain"))
+    rows.append(("Gross billing", payment.gross, "sub"))
     if payment.fine_amount:
         rows.append((f"Less fines ({len(payment.fines)})", -payment.fine_amount, "minus"))
     if payment.tds_amount or payment.vendor_type:
@@ -351,7 +411,9 @@ def invoice_pdf(payment: Payment) -> bytes:
     pdf.ln(10)
     pdf.set_font(face, "", 8.5); pdf.set_text_color(*muted)
     pdf.multi_cell(0, 4.6, "Fixed vehicles are paid a fixed amount for the first and last trip of the day and a "
-                           "per-passenger rate for other trips. A trip-by-trip breakdown is available on request.")
+                           "per-passenger rate for other trips. Vehicles above "
+                           f"{get_settings().get('large_vehicle_threshold') or 27} seats are paid per passenger on every "
+                           "trip. A trip-by-trip breakdown is available on request.")
     return bytes(pdf.output())
 
 

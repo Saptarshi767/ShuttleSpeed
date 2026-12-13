@@ -101,31 +101,37 @@ def _vehicle_from_form(vehicle: Vehicle, form) -> list[str]:
                           f"and \u20b9{rules.saturday_fixed_max:,.0f}.")
     # this vehicle's own fixed-pair times; blank = the Payment rules times. They can only widen the
     # window (billing.cutoff_window), so a time that would not is dropped, with a note saying why.
+    t12 = billing.fmt_time
     cutoffs, dropped = {}, []
     for key, label in (("morning_cutoff", "First trip counts as fixed if it starts by"),
                        ("evening_cutoff", "Last trip counts as fixed if it starts after")):
         raw = (form.get(key) or "").strip()
         cutoffs[key] = to_time(raw) if raw else None
         if raw and cutoffs[key] is None:
-            errors.append(f"{label}: enter a time such as 11:00, or leave it blank.")
+            errors.append(f"{label}: enter a time such as 11:00 AM, or leave it blank.")
     if cutoffs["morning_cutoff"] is not None and cutoffs["morning_cutoff"] <= rules.morning_cutoff:
-        dropped.append(f"first trip by {cutoffs['morning_cutoff']:%H:%M} (Payment rules already allow a first trip "
-                       f"up to {rules.morning_cutoff:%H:%M})")
+        dropped.append(f"first trip by {t12(cutoffs['morning_cutoff'])} (Payment rules already allow a first trip "
+                       f"up to {t12(rules.morning_cutoff)})")
         cutoffs["morning_cutoff"] = None
     if cutoffs["evening_cutoff"] is not None and cutoffs["evening_cutoff"] >= rules.evening_cutoff:
-        dropped.append(f"last trip after {cutoffs['evening_cutoff']:%H:%M} (Payment rules already allow a last trip "
-                       f"after {rules.evening_cutoff:%H:%M})")
+        dropped.append(f"last trip after {t12(cutoffs['evening_cutoff'])} (Payment rules already allow a last trip "
+                       f"after {t12(rules.evening_cutoff)})")
         cutoffs["evening_cutoff"] = None
     window = billing.cutoff_window(billing.VehicleTerms(morning_cutoff=cutoffs["morning_cutoff"],
                                                         evening_cutoff=cutoffs["evening_cutoff"]), rules)
     if window.morning_cutoff >= window.evening_cutoff:
-        errors.append(f"The first trip's time ({window.morning_cutoff:%H:%M}) must be earlier than the last trip's "
-                      f"({window.evening_cutoff:%H:%M}).")
+        errors.append(f"The first trip's time ({t12(window.morning_cutoff)}) must be earlier than the last trip's "
+                      f"({t12(window.evening_cutoff)}).")
     if errors:
         return errors
     if dropped:
         flash(f"Own times not kept for {number}: {'; '.join(dropped)}. A vehicle's own times can only make "
               "the fixed amount easier to get.", "info")
+    # "Above 27 all vehicles are capacity wise": a larger vehicle is always paid per passenger
+    if status == billing.FIXED and billing.is_large(capacity, rules):
+        status = billing.CAPACITY
+        flash(f"{number} has {capacity} seats, so it is paid capacity-wise: vehicles above "
+              f"{rules.large_vehicle_threshold} seats are paid per passenger on every trip.", "info")
     vehicle.vendor_type = vendor_type
     vehicle.saturday_fixed_amount = sat
     vehicle.morning_cutoff = cutoffs["morning_cutoff"]
@@ -203,7 +209,7 @@ def _usual_times(number: str | None) -> dict | None:
         return None
 
     def describe(times) -> str:
-        values = sorted({t.strftime("%H:%M") for t in times})
+        values = [billing.fmt_time(t) for t in sorted({t.replace(second=0, microsecond=0) for t in times})]
         return ", ".join(values) if len(values) <= 3 else f"{values[0]} to {values[-1]}"
 
     return {"days": len(rows), "first": describe(r[1] for r in rows), "last": describe(r[2] for r in rows)}
@@ -266,23 +272,43 @@ def vehicle_bulk():
     fixed = to_float(request.form.get("fixed_amount"))
     rate_raw = request.form.get("seat_rate")
     rate = to_float(rate_raw)
+    email_raw = (request.form.get("vendor_email") or "").strip()
+    email = normalize_email(email_raw) if email_raw else None
+    back = redirect(request.referrer or url_for("fleet.vehicles"))
     if not ids:
         flash("Select at least one vehicle.", "error")
-        return redirect(request.referrer or url_for("fleet.vehicles"))
-    if status not in billing.PAYMENT_STATUSES and fixed is None and rate is None:
-        flash("Choose a payment status, fixed amount or rate to apply.", "error")
-        return redirect(url_for("fleet.vehicles"))
-    count = 0
-    for vehicle in Vehicle.query.filter(Vehicle.id.in_(ids)).all():
+        return back
+    if email_raw and not email:
+        flash(f"\u201c{email_raw}\u201d is not a valid email address. Nothing was changed.", "error")
+        return back
+    if status not in billing.PAYMENT_STATUSES and fixed is None and rate is None and not email:
+        flash("Choose a payment status, fixed amount, rate or vendor email to apply.", "error")
+        return back
+    rules = get_rules()
+    count, kept_capacity, emails = 0, [], []
+    for vehicle in Vehicle.query.filter(Vehicle.id.in_(ids)).order_by(Vehicle.number).all():
         if status in billing.PAYMENT_STATUSES:
-            vehicle.payment_status = status
+            if status == billing.FIXED and billing.is_large(vehicle.capacity, rules):
+                kept_capacity.append(vehicle.number)   # above the seat threshold: always capacity
+            else:
+                vehicle.payment_status = status
         if fixed is not None and fixed >= 0:
             vehicle.fixed_amount = fixed
         if rate is not None and rate >= 0:
             vehicle.seat_rate = rate
+        if email and vehicle.vendor_email != email:
+            emails.append((vehicle.number, vehicle.vendor_email))
+            vehicle.vendor_email = email
         count += 1
+    if emails:
+        audit("email_change", f"Vendor email set to {email} on {len(emails)} vehicle{'s' if len(emails) != 1 else ''} "
+                              f"in bulk ({', '.join(n for n, _ in emails[:20])})",
+              {"new": email, "vehicles": {n: old for n, old in emails}}, commit=False)
     db.session.commit()
-    flash(f"Updated {count} vehicle(s).", "success")
+    flash(f"Updated {count} vehicle(s)." + (f" Vendor email is now {email} on {len(emails)} of them." if emails else ""),
+          "success")
+    if kept_capacity:
+        flash(f"Kept as capacity, being above {rules.large_vehicle_threshold} seats: {', '.join(kept_capacity)}.", "info")
     return redirect(url_for("fleet.vehicles"))
 
 

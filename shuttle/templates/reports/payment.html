@@ -4,7 +4,7 @@
 {% set args = {'from': period.start.isoformat(), 'to': period.end.isoformat(), 'q': q, 'status': status or '', 'vendor': vendor or ''} %}
 {% block title %}Payment report{% endblock %}
 {% block heading %}Payment report{% endblock %}
-{% block lede %}Vehicle by day, {{ period.start.strftime('%d %b') }} – {{ period.end.strftime('%d %b %Y') }}. The Excel file has the same figures with vendor names, plus a vendor summary and a trip-by-trip audit sheet.{% endblock %}
+{% block lede %}Vehicle by day, {{ period.start.strftime('%d %b') }} – {{ period.end.strftime('%d %b %Y') }}. Payout includes extra amounts. The Excel file has the same figures with vendor names, plus a vendor summary, a trip-by-trip audit sheet and the extra amounts.{% endblock %}
 {% block actions %}
 <button class="btn btn-secondary" type="button" data-print>Print</button>
 <a class="btn btn-primary" href="{{ url_for('main.payment_export', **args) }}">Download Excel</a>
@@ -35,9 +35,10 @@
   </form>
 
   <div class="inline-stats">
-    <span>Net payable <b>{{ money(t.total) }}</b></span>
+    <span>Net payable <b>{{ money(period.grand_total) }}</b></span>
     <span>Fixed <b>{{ money(t.fixed) }}</b> <span class="muted">({{ period.fixed_share }}%)</span></span>
     <span>Capacity-wise <b>{{ money(t.capacity) }}</b></span>
+    {% if period.extra_total %}<span>Extra amounts <b class="pos">{{ money(period.extra_total) }}</b></span>{% endif %}
     <span>Paid <b class="pos">{{ money(balance_total.paid) }}</b></span>
     <span>Pending <b>{{ money(balance_total.pending) }}</b></span>
     <span><b>{{ t.trips|inr }}</b> trips, <b>{{ t.passengers|inr }}</b> passengers</span>
@@ -55,7 +56,7 @@
         <tr>
           <th scope="col" class="pin">Vehicle</th>
           {% for d in period.date_list %}<th scope="col" class="day">{{ d.strftime('%a %d') }}</th>{% endfor %}
-          <th scope="col" class="day">Trips</th><th scope="col" class="num">Fixed</th><th scope="col" class="num">Capacity-wise</th><th scope="col" class="num">Payout</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Pending</th><th scope="col" class="no-print"><span class="sr-only">Pay</span></th>
+          <th scope="col" class="day">Trips</th><th scope="col" class="num">Fixed</th><th scope="col" class="num">Capacity-wise</th><th scope="col" class="num">Extra</th><th scope="col" class="num">Payout</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Pending</th><th scope="col" class="no-print"><span class="sr-only">Pay</span></th>
         </tr>
       </thead>
       <tbody>
@@ -77,6 +78,7 @@
           <td class="day">{{ s.trips }}</td>
           <td class="num">{{ money(s.fixed) }}</td>
           <td class="num">{{ money(s.capacity) }}</td>
+          <td class="num">{% if s.extra %}<span class="pos" title="{{ s.extras|map(attribute='reason')|join(', ') }}">{{ money(s.extra) }}</span>{% else %}<span class="dash">—</span>{% endif %}</td>
           <td class="num strong">{{ money(s.total) }}</td>
           {% set b = balances.get(s.number) %}
           <td class="num">{% if b and b.paid %}<span class="pos">{{ money(b.paid) }}</span>{% else %}<span class="dash">—</span>{% endif %}</td>
@@ -91,7 +93,7 @@
           {% for b in period.dates %}
           <td class="day">{% if view == 'trips' %}{{ b.trips }}{% elif view == 'passengers' %}{{ b.passengers|inr }}{% else %}{{ money(b.total) }}{% endif %}</td>
           {% endfor %}
-          <td class="day">{{ t.trips }}</td><td class="num">{{ money(t.fixed) }}</td><td class="num">{{ money(t.capacity) }}</td><td class="num">{{ money(t.total) }}</td>
+          <td class="day">{{ t.trips }}</td><td class="num">{{ money(t.fixed) }}</td><td class="num">{{ money(t.capacity) }}</td><td class="num">{{ money(period.extra_total) if period.extra_total else '' }}</td><td class="num">{{ money(period.grand_total) }}</td>
           <td class="num">{{ money(balance_total.paid) }}</td><td class="num">{{ money(balance_total.pending) }}</td><td class="no-print"></td>
         </tr>
       </tfoot>

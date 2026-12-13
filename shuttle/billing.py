@@ -20,7 +20,14 @@ Business rules (per vehicle, per day):
     ignored, so a vehicle never loses its fixed amount to its own setting (cutoff_window).
 * Payment status CAPACITY
   - Every trip is paid per passenger at the vehicle rate (default Rs 75).
+* Vehicles with more seats than the large-vehicle threshold (27) are always paid as CAPACITY,
+  whatever status is stored for them (effective_status).
+* Special cases, per trip (TripInput.rule): RULE_FIXED waives the time rule for that trip, so a
+  first or last trip outside the window still takes its half of the fixed amount; RULE_CAPACITY
+  pays that trip per passenger even when the rules would make it fixed. Both only matter for
+  fixed vehicles; the day still needs a first and a last trip for the fixed amount.
 * Trips marked as excluded ("No Payment") are ignored before the rules are applied.
+* Times are shown on the 12-hour clock (fmt_time), as the accounts team reads them.
 """
 from __future__ import annotations
 
@@ -58,6 +65,14 @@ CATEGORY_LABELS = {
     CAT_FIXED_EVENING: "Fixed · Evening",
     CAT_CAPACITY: "Capacity-wise",
     CAT_EXCLUDED: "No payment",
+}
+
+# special case set on one trip (Trip.pay_rule); None = priced by the rules
+RULE_FIXED = "FIXED"
+RULE_CAPACITY = "CAPACITY"
+TRIP_RULES = {
+    RULE_FIXED: "Fixed (time rule waived)",
+    RULE_CAPACITY: "Capacity-wise",
 }
 
 MODE_FIXED_PAIR = "FIXED_PAIR"
@@ -136,6 +151,8 @@ class TripInput:
     seats: int | None = None
     excluded: bool = False
     remark: str | None = None
+    rule: str | None = None   # RULE_FIXED / RULE_CAPACITY special case, None = the rules decide
+    rule_note: str | None = None   # why the special case was set
 
 
 @dataclass
@@ -147,6 +164,7 @@ class TripLine:
     amount: float
     category: str
     reason: str
+    special: bool = False      # priced by a special case set on the trip
 
     @property
     def is_fixed(self) -> bool:
@@ -178,8 +196,13 @@ class DayResult:
         return MODE_LABELS.get(self.mode, self.mode)
 
 
-def fmt_time(value: time) -> str:
-    return value.strftime("%H:%M")
+def fmt_time(value: time | None) -> str:
+    """A clock time on the 12-hour clock, as shown everywhere in the app: 8:48 AM, 12:05 PM.
+    Trip times come from the operator's files and are already Indian Standard Time."""
+    if value is None:
+        return ""
+    hour = value.hour % 12 or 12
+    return f"{hour}:{value.minute:02d} {'AM' if value.hour < 12 else 'PM'}"
 
 
 def fmt_money(value: float) -> str:
@@ -188,11 +211,24 @@ def fmt_money(value: float) -> str:
     return f"\u20b9{value:,.2f}"
 
 
+def is_large(capacity: int | None, rules: Rules) -> bool:
+    """More seats than the large-vehicle threshold (27): always paid per passenger."""
+    return bool(capacity) and capacity > rules.large_vehicle_threshold
+
+
 def default_status_for_capacity(capacity: int | None, rules: Rules) -> str:
     """Default payment status for a newly discovered vehicle."""
-    if capacity and capacity > rules.large_vehicle_threshold:
+    if is_large(capacity, rules):
         return CAPACITY
     return FIXED
+
+
+def effective_status(terms: "VehicleTerms", rules: Rules) -> str:
+    """How a vehicle is actually paid: above the large-vehicle threshold it is always
+    CAPACITY ("Above 27 all vehicles are capacity wise"), whatever status is stored."""
+    if is_large(terms.capacity, rules):
+        return CAPACITY
+    return terms.payment_status
 
 
 def passenger_count(seats_booked: int | None, actual: int | None, basis: str) -> int:
@@ -250,11 +286,20 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
     morning_cut = fmt_time(morning_cutoff) + (" (this vehicle)" if window.own_morning else "")
     evening_cut = fmt_time(evening_cutoff) + (" (this vehicle)" if window.own_evening else "")
 
-    if billable and terms.payment_status == CAPACITY:
+    def special(trip: TripInput) -> str:
+        """'special case: reason' for a trip whose pay was set by hand."""
+        return f"special case: {trip.rule_note}" if trip.rule_note else "special case"
+
+    if billable and effective_status(terms, rules) == CAPACITY:
         rate = terms.seat_rate if terms.seat_rate is not None else rules.capacity_vehicle_rate
         for trip in billable:
-            lines[id(trip)] = capacity_line(trip, rate, "Capacity vehicle")
+            label = "Capacity vehicle"
+            if trip.rule == RULE_FIXED:  # no fixed amount to give: say why the special case did nothing
+                label += " (special case ignored: capacity vehicles have no fixed amount)"
+            lines[id(trip)] = capacity_line(trip, rate, label)
         mode, note = MODE_CAPACITY_VEHICLE, f"Capacity vehicle: every trip paid at {fmt_money(rate)} per passenger"
+        if terms.payment_status != CAPACITY:
+            note += f" ({terms.capacity} seats, above {rules.large_vehicle_threshold})"
 
     elif billable:
         if saturday:
@@ -264,22 +309,38 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
         rate = terms.seat_rate if terms.seat_rate is not None else rules.middle_trip_rate
         sat = "Saturday " if saturday else ""
         first, last = billable[0], billable[-1]
-        morning = first if first.start <= morning_cutoff else None
-        evening = last if (last is not morning and last.start > evening_cutoff) else None
+
+        def can_be_fixed(trip: TripInput, on_time: bool) -> bool:
+            # a special case on the trip wins over its start time
+            if trip.rule == RULE_CAPACITY:
+                return False
+            return trip.rule == RULE_FIXED or on_time
+
+        morning = first if can_be_fixed(first, first.start <= morning_cutoff) else None
+        evening = last if (last is not morning and can_be_fixed(last, last.start > evening_cutoff)) else None
+        morning_waived = morning is not None and morning.start > morning_cutoff     # fixed only by a special case
+        evening_waived = evening is not None and evening.start <= evening_cutoff
         half = round(fixed / 2, 2)
+
+        def morning_reason(trip: TripInput) -> str:
+            if morning_waived:
+                return f"Morning fixed trip (starts {fmt_time(trip.start)}, {special(trip)})"
+            return f"Morning fixed trip (starts {fmt_time(trip.start)}, by {morning_cut})"
+
+        def evening_reason(trip: TripInput) -> str:
+            if evening_waived:
+                return f"Evening fixed trip (starts {fmt_time(trip.start)}, {special(trip)})"
+            return f"Evening fixed trip (starts {fmt_time(trip.start)}, after {evening_cut})"
 
         if morning is not None and evening is not None:
             lines[id(morning)] = fixed_line(
-                morning, half, CAT_FIXED_MORNING,
-                f"Morning fixed trip (starts {fmt_time(morning.start)}, by {morning_cut}): half of {fmt_money(fixed)}",
-            )
+                morning, half, CAT_FIXED_MORNING, f"{morning_reason(morning)}: half of {fmt_money(fixed)}")
             lines[id(evening)] = fixed_line(
-                evening, round(fixed - half, 2), CAT_FIXED_EVENING,
-                f"Evening fixed trip (starts {fmt_time(evening.start)}, after {evening_cut}): half of {fmt_money(fixed)}",
-            )
+                evening, round(fixed - half, 2), CAT_FIXED_EVENING, f"{evening_reason(evening)}: half of {fmt_money(fixed)}")
             middle = [t for t in billable if t is not morning and t is not evening]
             for trip in middle:
-                lines[id(trip)] = capacity_line(trip, rate, "Middle trip")
+                lines[id(trip)] = capacity_line(
+                    trip, rate, "Middle trip" + (" (only the first and last trip can be fixed)" if trip.rule == RULE_FIXED else ""))
             mode = MODE_FIXED_PAIR
             note = f"{'Saturday fixed' if saturday else 'Fixed'} {fmt_money(fixed)} for first + last trip"
             if middle:
@@ -289,17 +350,20 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
             if len(billable) == 1:
                 reasons.append("only one trip on the day")
             else:
-                if first.start > morning_cutoff:
-                    reasons.append(f"first trip {fmt_time(first.start)} is after {morning_cut}")
-                if last.start <= evening_cutoff:
-                    reasons.append(f"last trip {fmt_time(last.start)} is up to {evening_cut}")
+                if morning is None:
+                    reasons.append(f"first trip {fmt_time(first.start)} is set to capacity-wise" if first.rule == RULE_CAPACITY
+                                   else f"first trip {fmt_time(first.start)} is after {morning_cut}")
+                if evening is None:
+                    reasons.append(f"last trip {fmt_time(last.start)} is set to capacity-wise" if last.rule == RULE_CAPACITY
+                                   else f"last trip {fmt_time(last.start)} is up to {evening_cut}")
             why = "; ".join(reasons) or "no fixed pair"
             anchor = morning or evening
             if anchor is not None and rules.single_anchor_policy == POLICY_HALF_FIXED:
                 category = CAT_FIXED_MORNING if anchor is morning else CAT_FIXED_EVENING
                 lines[id(anchor)] = fixed_line(
                     anchor, half, category,
-                    f"Single qualifying fixed trip ({why}): half of {fmt_money(fixed)}",
+                    f"Single qualifying fixed trip ({why}{'; ' + special(anchor) if anchor.rule == RULE_FIXED else ''}): "
+                    f"half of {fmt_money(fixed)}",
                 )
                 mode = MODE_HALF_FIXED
                 note = f"{sat}Half fixed of {fmt_money(fixed)} ({why})" if sat else f"Half fixed ({why})"
@@ -309,15 +373,23 @@ def compute_day(terms: VehicleTerms, trips: Iterable[TripInput], rules: Rules, s
             for trip in billable:
                 if id(trip) in lines:
                     continue
-                if len(billable) == 1:
+                if trip.rule == RULE_CAPACITY:
+                    reason = f"Capacity-wise ({special(trip)})"
+                elif len(billable) == 1:
                     reason = "Single trip day"
-                elif trip is first and trip.start > morning_cutoff:
+                elif trip is first and morning is None:
                     reason = f"After {morning_cut} start"
-                elif trip is last and trip.start <= evening_cutoff:
+                elif trip is last and evening is None:
                     reason = f"Evening trip up to {evening_cut}"
                 else:
                     reason = "No fixed pair"
                 lines[id(trip)] = capacity_line(trip, rate, reason)
+
+    specials = [t for t in billable if t.rule in TRIP_RULES]
+    for trip in specials:
+        lines[id(trip)].special = True
+    if specials:
+        note += f"; special case on {', '.join(fmt_time(t.start) for t in specials)}"
 
     result_lines = [lines[id(t)] for t in ordered]
     fixed_total = round(sum(l.amount for l in result_lines if l.is_fixed), 2)

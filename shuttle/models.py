@@ -109,6 +109,9 @@ class AuditLog(db.Model):
         "route_delete": "Route deleted",
         "payment_void": "Payment voided",
         "fine_cancel": "Fine cancelled",
+        "extra_cancel": "Extra amount cancelled",
+        "trip_rule": "Trip payment changed",
+        "email_change": "Vendor email changed",
         "access_denied": "Access refused",
     }
 
@@ -146,12 +149,29 @@ class Role(db.Model):
 
 
 def ensure_default_roles() -> None:
-    from .rbac import PERMISSION_KEYS, STAFF_DEFAULT
-    have = {r.key for r in Role.query.all()}
-    if "admin" not in have:
+    from .rbac import NEW_PERMISSIONS, PERMISSION_KEYS, STAFF_DEFAULT
+    roles = {r.key: r for r in Role.query.all()}
+    if "admin" not in roles:
         db.session.add(Role(key="admin", name="Administrator", permissions=",".join(PERMISSION_KEYS), builtin=True))
-    if "staff" not in have:
+    if "staff" not in roles:
         db.session.add(Role(key="staff", name="Accounts staff", permissions=",".join(STAFF_DEFAULT), builtin=True))
+    # once per new permission: roles that had the matching older one get it too, so e.g. staff who
+    # impose fines can add extra amounts without an administrator ticking it first
+    done = db.session.get(Setting, "permissions_added")
+    seen = set((done.value if done else "").split(","))
+    for new, like in NEW_PERMISSIONS.items():
+        if new in seen:
+            continue
+        for role in roles.values():
+            perms = [p for p in (role.permissions or "").split(",") if p]
+            if like in perms and new not in perms:
+                role.permissions = ",".join(perms + [new])
+        seen.add(new)
+    value = ",".join(sorted(p for p in seen if p))
+    if done is None:
+        db.session.add(Setting(key="permissions_added", value=value))
+    else:
+        done.value = value
     db.session.commit()
 
 
@@ -217,6 +237,41 @@ class Fine(db.Model):
         if self.cancelled_at is not None:
             return "cancelled"
         return "deducted" if self.payment_id else "outstanding"
+
+
+class ExtraAmount(db.Model):
+    """An extra amount added to a vehicle's pay, with a reason (Extra amounts tab). It belongs to
+    its date like a trip does: it counts in that period's vehicle total and is paid with the
+    payment that covers its date.
+
+    waiting:   not cancelled and payment_id is None
+    paid:      payment_id set (locked; voiding that payment makes it waiting again)
+    cancelled: cancelled_at set (only while waiting)
+    """
+    __tablename__ = "extra_amounts"
+
+    id = db.Column(db.Integer, primary_key=True)
+    vehicle_number = db.Column(db.String(20), nullable=False, index=True)
+    extra_date = db.Column(db.Date, nullable=False, index=True)
+    reason = db.Column(db.String(120), nullable=False)
+    amount = db.Column(db.Float, nullable=False)
+    note = db.Column(db.String(500), nullable=True)
+    created_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
+    payment_id = db.Column(db.Integer, db.ForeignKey("payments.id"), nullable=True, index=True)
+    cancelled_at = db.Column(db.DateTime, nullable=True)
+    cancelled_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    cancel_reason = db.Column(db.String(200), nullable=True)
+
+    created_by = db.relationship("User", foreign_keys=[created_by_id])
+    cancelled_by = db.relationship("User", foreign_keys=[cancelled_by_id])
+    payment = db.relationship("Payment", back_populates="extras")
+
+    @property
+    def status(self) -> str:
+        if self.cancelled_at is not None:
+            return "cancelled"
+        return "paid" if self.payment_id else "waiting"
 
 
 class AuthCode(db.Model):
@@ -317,6 +372,10 @@ class Trip(db.Model):
     paid_passengers = db.Column(db.Integer, nullable=True)
     excluded = db.Column(db.Boolean, nullable=False, default=False)
     remark = db.Column(db.Text, nullable=True)
+    # special case set by hand (billing.RULE_FIXED / RULE_CAPACITY); None = the payment rules decide.
+    # Uploads never change it.
+    pay_rule = db.Column(db.String(20), nullable=True)
+    rule_note = db.Column(db.String(200), nullable=True)
     source = db.Column(db.String(20), nullable=False, default="upload")
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
     updated_at = db.Column(db.DateTime, nullable=False, default=utcnow, onupdate=utcnow)
@@ -378,8 +437,9 @@ class Payment(db.Model):
     passengers = db.Column(db.Integer, nullable=False, default=0)
     fixed_amount = db.Column(db.Float, nullable=False, default=0.0)
     capacity_amount = db.Column(db.Float, nullable=False, default=0.0)
-    # amount = net paid to the vendor = gross billing - fines - TDS
+    # amount = net paid to the vendor = gross billing - fines - TDS; gross billing includes extra amounts
     gross_amount = db.Column(db.Float, nullable=True)       # None on payments made before deductions existed
+    extra_amount = db.Column(db.Float, nullable=False, default=0.0)
     fine_amount = db.Column(db.Float, nullable=False, default=0.0)
     vendor_type = db.Column(db.String(20), nullable=True)
     tds_rate = db.Column(db.Float, nullable=False, default=0.0)   # percent
@@ -403,10 +463,16 @@ class Payment(db.Model):
     days = db.relationship("PaymentDay", back_populates="payment", order_by="PaymentDay.day",
                            cascade="all, delete-orphan")
     fines = db.relationship("Fine", back_populates="payment", order_by="Fine.fine_date")
+    extras = db.relationship("ExtraAmount", back_populates="payment", order_by="ExtraAmount.extra_date")
 
     @property
     def gross(self) -> float:
         return self.gross_amount if self.gross_amount is not None else self.amount
+
+    @property
+    def trip_amount(self) -> float:
+        """What the days on the invoice came to, before extra amounts."""
+        return round(self.gross - (self.extra_amount or 0), 2)
 
     @property
     def vendor_type_label(self) -> str:
@@ -463,7 +529,8 @@ def upgrade_schema() -> None:
         "users": (("must_change_password", "BOOLEAN NOT NULL DEFAULT FALSE"),),
         "payments": (("gross_amount", "FLOAT"), ("fine_amount", "FLOAT NOT NULL DEFAULT 0"),
                      ("vendor_type", "VARCHAR(20)"), ("tds_rate", "FLOAT NOT NULL DEFAULT 0"),
-                     ("tds_amount", "FLOAT NOT NULL DEFAULT 0")),
+                     ("tds_amount", "FLOAT NOT NULL DEFAULT 0"), ("extra_amount", "FLOAT NOT NULL DEFAULT 0")),
+        "trips": (("pay_rule", "VARCHAR(20)"), ("rule_note", "VARCHAR(200)")),
     }
     with db.engine.begin() as conn:
         for table, columns in added.items():

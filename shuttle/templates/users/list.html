@@ -6,7 +6,7 @@
 {% block content %}
 <section class="panel table-wrap" aria-label="Users">
   <table class="table">
-    <thead><tr><th scope="col">Name</th><th scope="col">Signs in with</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Last sign in (IST)</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+    <thead><tr><th scope="col">Name</th><th scope="col">Signs in with</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Last sign in</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
     <tbody>
     {% for u in users %}
       <tr class="{{ 'is-excluded' if not u.active }}">

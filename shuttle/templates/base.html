@@ -38,12 +38,13 @@
         {% if cu.can('view_trips') %}{{ nav_link(ep.startswith('trips.') and not ep.startswith('trips.upload'), url_for('trips.ledger'), 'Trip ledger') }}{% endif %}
       </div>
       {% endif %}
-      {% if cu.can('view_vehicles') or cu.can('view_payments') or cu.can('view_fines') %}
+      {% if cu.can('view_vehicles') or cu.can('view_payments') or cu.can('view_fines') or cu.can('view_extras') %}
       <div class="nav-group">
         <div class="nav-group-label">Pay vendors</div>
         {% if cu.can('view_vehicles') %}{{ nav_link(ep.startswith('fleet.vehicle'), url_for('fleet.vehicles'), 'Vehicles') }}{% endif %}
         {% if cu.can('view_payments') %}{{ nav_link(ep.startswith('payments.'), url_for('payments.history'), 'Payments') }}{% endif %}
         {% if cu.can('view_fines') %}{{ nav_link(ep in ('fines.fines',), url_for('fines.fines'), 'Fines imposed') }}{% endif %}
+        {% if cu.can('view_extras') %}{{ nav_link(ep.startswith('extras.'), url_for('extras.extras'), 'Extra amounts') }}{% endif %}
       </div>
       {% endif %}
       {% if cu.can('upload_files') or cu.can('view_routes') %}

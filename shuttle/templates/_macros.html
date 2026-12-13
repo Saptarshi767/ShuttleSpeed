@@ -69,7 +69,7 @@
 </div>
 {%- endmacro %}
 
-{# ---- the day strip: one vehicle-day drawn on a 06:00 - 22:00 axis ----
+{# ---- the day strip: one vehicle-day drawn on a 6 AM - 10 PM axis ----
    `lines` are billing.TripLine objects (start + category). The hatched window is the
    stretch where a trip can never take the fixed amount: after the morning cut-off and
    up to the evening cut-off. #}
@@ -82,22 +82,22 @@
 {% set mc = rules.morning_cutoff.hour * 60 + rules.morning_cutoff.minute %}
 {% set ec = rules.evening_cutoff.hour * 60 + rules.evening_cutoff.minute %}
 {% set ordered = lines|sort(attribute='start') %}
-{% set desc %}{% for l in ordered %}{{ l.start.strftime('%H:%M') }} {{ l.label|lower }}{{ ', ' if not loop.last }}{% endfor %}{% endset %}
+{% set desc %}{% for l in ordered %}{{ l.start|t12 }} {{ l.label|lower }}{{ ', ' if not loop.last }}{% endfor %}{% endset %}
 <div class="strip" role="img" aria-label="Day timeline: {{ desc if ordered else 'no trips' }}">
   <div class="strip-band">
     {% if show_window %}<div class="strip-capacity-window" style="left: {{ _pos(rules.morning_cutoff) }}%; right: {{ (100 - _pos(rules.evening_cutoff)|float)|round(2) }}%"></div>{% endif %}
   </div>
   {% for l in ordered %}
   {% set kind = 'fixed' if l.category in ('FIXED_MORNING', 'FIXED_EVENING') else ('capacity' if l.category == 'CAPACITY' else 'none') %}
-  <div class="strip-trip {{ 'up' if loop.index is odd else 'down' }}" style="left: {{ _pos(l.start) }}%"><i class="mark mark-{{ kind }}"></i><span class="t">{{ l.start.strftime('%H:%M') }}</span></div>
+  <div class="strip-trip {{ 'up' if loop.index is odd else 'down' }}" style="left: {{ _pos(l.start) }}%"><i class="mark mark-{{ kind }}"></i><span class="t">{{ l.start|t12 }}</span></div>
   {% endfor %}
   <div class="strip-scale" aria-hidden="true">
     {% for h in [6, 8, 12, 18, 20, 22] %}{% set m = h * 60 %}
-    {% if (m - mc)|abs > 50 and (m - ec)|abs > 50 %}<span class="{{ 'edge edge-start' if h == 6 else ('edge edge-end' if h == 22 else 'minor') }}" style="left: {{ ((m - 360) / 9.6)|round(2) }}%">{{ '%02d:00'|format(h) }}</span>{% endif %}
+    {% if (m - mc)|abs > 70 and (m - ec)|abs > 70 %}<span class="{{ 'edge edge-start' if h == 6 else ('edge edge-end' if h == 22 else 'minor') }}" style="left: {{ ((m - 360) / 9.6)|round(2) }}%">{{ (h % 12 or 12) }} {{ 'AM' if h < 12 else 'PM' }}</span>{% endif %}
     {% endfor %}
     {% if show_window %}
-    <span class="cut" style="left: {{ _pos(rules.morning_cutoff) }}%">{{ rules.morning_cutoff.strftime('%H:%M') }}</span>
-    <span class="cut" style="left: {{ _pos(rules.evening_cutoff) }}%">{{ rules.evening_cutoff.strftime('%H:%M') }}</span>
+    <span class="cut" style="left: {{ _pos(rules.morning_cutoff) }}%">{{ rules.morning_cutoff|t12 }}</span>
+    <span class="cut" style="left: {{ _pos(rules.evening_cutoff) }}%">{{ rules.evening_cutoff|t12 }}</span>
     {% endif %}
   </div>
 </div>
@@ -108,7 +108,7 @@
   <span><i class="mark mark-fixed"></i>Fixed amount</span>
   <span><i class="mark mark-capacity"></i>Capacity-wise</span>
   <span><i class="mark mark-none"></i>No payment</span>
-  {% if show_window %}<span><i class="swatch swatch-window"></i>{{ rules.morning_cutoff.strftime('%H:%M') }}–{{ rules.evening_cutoff.strftime('%H:%M') }}: never fixed</span>{% endif %}
+  {% if show_window %}<span><i class="swatch swatch-window"></i>{{ rules.morning_cutoff|t12 }}–{{ rules.evening_cutoff|t12 }}: capacity-wise</span>{% endif %}
 </div>
 {%- endmacro %}
 

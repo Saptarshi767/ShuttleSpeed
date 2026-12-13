@@ -163,8 +163,8 @@ def create_app(config: dict | None = None) -> Flask:
         db.session.execute(text("SELECT 1"))
         return {"status": "ok"}
 
-    from .views import admin, auth, fines, fleet, main, payments, trips
-    for module in (auth, main, fleet, trips, payments, fines, admin):
+    from .views import admin, auth, extras, fines, fleet, main, payments, trips
+    for module in (auth, main, fleet, trips, payments, fines, extras, admin):
         app.register_blueprint(module.bp)
 
     from . import billing, models
@@ -181,12 +181,15 @@ def create_app(config: dict | None = None) -> Flask:
 
     app.jinja_env.filters["inr"] = format_inr
 
-    def ist(value, fmt: str = "%d %b %Y, %H:%M") -> str:
-        """{{ stamp|ist }} -> '10 Dec 2026, 22:32' in Indian Standard Time."""
+    def ist(value, date_fmt: str = "%d %b %Y") -> str:
+        """{{ stamp|ist }} -> '10 Dec 2026, 10:32 PM IST': a stored (UTC) timestamp in Indian
+        Standard Time on the 12-hour clock. {{ stamp|ist('%d %b') }} shortens the date."""
         local = models.to_ist(value)
-        return local.strftime(fmt) if local else ""
+        return f"{local.strftime(date_fmt)}, {billing.fmt_time(local.time())} IST" if local else ""
 
     app.jinja_env.filters["ist"] = ist
+    # {{ trip.trip_time|t12 }} -> '8:48 AM': clock times on the 12-hour clock everywhere
+    app.jinja_env.filters["t12"] = billing.fmt_time
     app.jinja_env.globals.update(billing=billing, today=models.local_today)
 
     @app.context_processor

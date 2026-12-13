@@ -8,10 +8,15 @@ BILLING SUMMARY
   Trips / passengers   {{ p.trips }} trips, {{ p.passengers|inr }} passengers
   Fixed amounts        Rs. {{ p.fixed_amount|inr(2) }}
   Capacity-wise        Rs. {{ p.capacity_amount|inr(2) }}
-  Gross billing        Rs. {{ p.gross|inr(2) }}
+{% if p.extra_amount %}  Extra amounts ({{ p.extras|length }})    + Rs. {{ p.extra_amount|inr(2) }}
+{% endif %}  Gross billing        Rs. {{ p.gross|inr(2) }}
 {% if p.fine_amount %}  Less fines ({{ p.fines|length }})       - Rs. {{ p.fine_amount|inr(2) }}
 {% endif %}{% if p.vendor_type or p.tds_amount %}  Less TDS @ {{ '%g'|format(p.tds_rate) }}%{% if p.vendor_type %} ({{ p.vendor_type_label }}){% endif %}  - Rs. {{ p.tds_amount|inr(2) }}
 {% endif %}  NET PAID             Rs. {{ p.amount|inr(2) }}
+{% if p.extras %}
+EXTRA AMOUNTS ADDED
+{% for e in p.extras %}  {{ e.extra_date.strftime('%d %b %Y') }}  {{ e.reason }}{% if e.note %} ({{ e.note }}){% endif %}  + Rs. {{ e.amount|inr(2) }}
+{% endfor %}{% endif %}
 {% if p.fines %}
 FINES DEDUCTED
 {% for f in p.fines %}  {{ f.fine_date.strftime('%d %b %Y') }}  {{ f.reason }}{% if f.note %} ({{ f.note }}){% endif %}  - Rs. {{ f.amount|inr(2) }}

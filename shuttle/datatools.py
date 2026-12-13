@@ -13,11 +13,12 @@ import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 from .extensions import db
-from .models import Fine, Payment, PaymentDay, RevenueFigure, Route, Trip, UploadLog, Vehicle
+from .models import ExtraAmount, Fine, Payment, PaymentDay, RevenueFigure, Route, Trip, UploadLog, Vehicle
 
 # key, label, what it removes, in the order deletions run
 SCOPES: list[tuple[str, str, str]] = [
     ("fines", "Fines", "Every fine, waiting, deducted or cancelled"),
+    ("extras", "Extra amounts", "Every extra amount, waiting, paid or cancelled"),
     ("payments", "Payments and invoices", "Every payment and its invoice lines; paid days become pending again"),
     ("trips", "Trips", "Trips with their passenger counts and revenue (all dates, or only those picked in step 2)"),
     ("vehicles", "Vehicles", "Vehicle setup: terms, Saturday amounts, vendor names, emails and types"),
@@ -41,6 +42,7 @@ def _trips_query(start: date | None, end: date | None):
 def counts(start: date | None = None, end: date | None = None) -> dict[str, int]:
     return {
         "fines": Fine.query.count(),
+        "extras": ExtraAmount.query.count(),
         "payments": Payment.query.count(),
         "trips": _trips_query(start, end).count(),
         "vehicles": Vehicle.query.count(),
@@ -57,9 +59,14 @@ def delete(scopes: list[str], start: date | None = None, end: date | None = None
         for key in chosen:
             if key == "fines":
                 done[key] = Fine.query.delete(synchronize_session=False)
+            elif key == "extras":
+                done[key] = ExtraAmount.query.delete(synchronize_session=False)
             elif key == "payments":
                 if "fines" not in chosen:  # deducted fines go back to waiting, as when a payment is voided
                     Fine.query.filter(Fine.payment_id.isnot(None)).update({"payment_id": None}, synchronize_session=False)
+                if "extras" not in chosen:  # paid extra amounts go back to waiting too
+                    ExtraAmount.query.filter(ExtraAmount.payment_id.isnot(None)).update(
+                        {"payment_id": None}, synchronize_session=False)
                 PaymentDay.query.delete(synchronize_session=False)
                 done[key] = Payment.query.delete(synchronize_session=False)
             elif key == "trips":
@@ -79,7 +86,7 @@ def delete(scopes: list[str], start: date | None = None, end: date | None = None
 
 
 BACKUP_TABLES = [("Vehicles", Vehicle), ("Trips", Trip), ("Payments", Payment), ("Payment days", PaymentDay),
-                 ("Fines", Fine), ("Routes", Route), ("Uploads", UploadLog)]
+                 ("Fines", Fine), ("Extra amounts", ExtraAmount), ("Routes", Route), ("Uploads", UploadLog)]
 
 
 def backup_workbook() -> io.BytesIO:

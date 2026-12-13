@@ -13,7 +13,7 @@ from sqlalchemy import func
 
 from . import billing
 from .extensions import db
-from .models import Trip, Vehicle, billable_statuses, get_rules, get_settings, local_now, local_today
+from .models import ExtraAmount, Trip, Vehicle, billable_statuses, get_rules, get_settings, local_now, local_today
 
 
 @dataclass
@@ -41,10 +41,19 @@ class VehicleSummary:
     capacity: float = 0.0
     revenue: float = 0.0
     fixed_days: int = 0
+    # extra amounts dated in the period (not cancelled), added to the vehicle's total
+    extras: list = field(default_factory=list)
+    extra: float = 0.0
+
+    @property
+    def trip_total(self) -> float:
+        """What the trips came to: fixed + capacity-wise."""
+        return round(self.fixed + self.capacity, 2)
 
     @property
     def total(self) -> float:
-        return round(self.fixed + self.capacity, 2)
+        """The vehicle's total for the period: its trips plus its extra amounts."""
+        return round(self.fixed + self.capacity + self.extra, 2)
 
     @property
     def margin(self) -> float:
@@ -92,14 +101,24 @@ class Period:
     non_billable: int = 0
     excluded: int = 0
     has_revenue: bool = False
+    extras: list = field(default_factory=list)   # ExtraAmount rows of the vehicles shown
 
     @property
     def date_list(self) -> list[date]:
         return [self.start + timedelta(days=i) for i in range((self.end - self.start).days + 1)]
 
     @property
+    def extra_total(self) -> float:
+        return round(sum(e.amount for e in self.extras), 2)
+
+    @property
+    def grand_total(self) -> float:
+        """Trips (totals.total, also the sum of the by-date and by-route tables) plus extra amounts."""
+        return round(self.totals.total + self.extra_total, 2)
+
+    @property
     def margin(self) -> float:
-        return round(self.totals.revenue - self.totals.total, 2)
+        return round(self.totals.revenue - self.grand_total, 2)
 
     @property
     def fixed_share(self) -> float:
@@ -135,6 +154,7 @@ def trip_input(trip: Trip) -> billing.TripInput:
         key=trip.id, start=trip.trip_time, passengers=trip.seats_booked or 0,
         paid_passengers=trip.paid_passengers, seats=trip.seat_capacity,
         excluded=trip.excluded, remark=trip.remark,
+        rule=trip.pay_rule if trip.pay_rule in billing.TRIP_RULES else None, rule_note=trip.rule_note,
     )
 
 
@@ -170,7 +190,7 @@ def build_period(start: date, end: date, vehicle_query: str | None = None,
         else:
             capacity = max((t.seat_capacity or 0) for t in day_trips) or None
             terms = billing.VehicleTerms(billing.default_status_for_capacity(capacity, rules), capacity=capacity)
-        status = terms.payment_status
+        status = billing.effective_status(terms, rules)
         if query and query not in number:
             continue
         if only is not None and number not in only:
@@ -223,8 +243,27 @@ def build_period(start: date, end: date, vehicle_query: str | None = None,
             bucket.revenue += trip.revenue or 0
             bucket.vehicles.add(number)
 
+    # extra amounts dated in the period count in their vehicle's total, under the same filters as trips
+    extras = (ExtraAmount.query.filter(ExtraAmount.extra_date >= start, ExtraAmount.extra_date <= end,
+                                       ExtraAmount.cancelled_at.is_(None))
+              .order_by(ExtraAmount.extra_date, ExtraAmount.id).all())
+    for extra in extras:
+        number = extra.vehicle_number
+        vehicle = vehicles.get(number)
+        if query and query not in number:
+            continue
+        if only is not None and number not in only:
+            continue
+        if payment_status and (billing.effective_status(vehicle.terms(), rules) if vehicle else billing.FIXED) != payment_status:
+            continue
+        summary = summaries.setdefault(number, VehicleSummary(number=number, vehicle=vehicle))
+        summary.extras.append(extra)
+        summary.extra += extra.amount
+        period.extras.append(extra)
+
     for s in summaries.values():
         s.fixed, s.capacity, s.revenue = round(s.fixed, 2), round(s.capacity, 2), round(s.revenue, 2)
+        s.extra = round(s.extra, 2)
     for b in [period.totals, *by_date.values(), *by_route.values()]:
         b.fixed, b.capacity, b.revenue = round(b.fixed, 2), round(b.capacity, 2), round(b.revenue, 2)
 
@@ -264,25 +303,49 @@ def vendor_sheet(wb, period: Period) -> None:
     for s in period.vehicles:
         groups[s.vendor or NO_VENDOR].append(s)
     sheet = wb.create_sheet("Vendor Summary")
-    cols = ["Vendor Name", "Vehicles", "Trips", "Passengers", "Fixed", "Capacity-wise", "Payout", "Revenue",
-            "Vehicle Numbers"]
+    cols = ["Vendor Name", "Vehicles", "Trips", "Passengers", "Fixed", "Capacity-wise", "Extra Amount", "Payout",
+            "Revenue", "Vehicle Numbers"]
     sheet.append(cols)
     _style_range(sheet, 1, 1, len(cols), HEADER_FILL, WHITE_BOLD)
     for name in sorted(groups, key=lambda n: (n == NO_VENDOR, n.lower())):
         rows = groups[name]
         sheet.append([name, len(rows), sum(s.trips for s in rows), sum(s.passengers for s in rows),
                       round(sum(s.fixed for s in rows), 2), round(sum(s.capacity for s in rows), 2),
-                      round(sum(s.total for s in rows), 2), round(sum(s.revenue for s in rows), 2),
-                      ", ".join(s.number for s in rows)])
+                      round(sum(s.extra for s in rows), 2), round(sum(s.total for s in rows), 2),
+                      round(sum(s.revenue for s in rows), 2), ", ".join(s.number for s in rows)])
     t = period.totals
-    sheet.append(["TOTAL", len(period.vehicles), t.trips, t.passengers, t.fixed, t.capacity, t.total, t.revenue, None])
+    sheet.append(["TOTAL", len(period.vehicles), t.trips, t.passengers, t.fixed, t.capacity, period.extra_total,
+                  period.grand_total, t.revenue, None])
     _style_range(sheet, sheet.max_row, 1, len(cols), TOTAL_FILL, BOLD)
     for r in range(2, sheet.max_row + 1):
-        for c in (5, 6, 7, 8):
+        for c in (5, 6, 7, 8, 9):
             sheet.cell(row=r, column=c).number_format = MONEY
-    for letter, width in zip("ABCDEFGHI", (30, 10, 10, 12, 14, 14, 14, 14, 60)):
+    for letter, width in zip("ABCDEFGHIJ", (30, 10, 10, 12, 14, 14, 14, 14, 14, 60)):
         sheet.column_dimensions[letter].width = width
     sheet.freeze_panes = "B2"
+
+
+def extras_sheet(wb, period: Period) -> None:
+    """'Extra Amounts' sheet: every extra amount dated in the period, with its reason and whether
+    it has been paid. Their total is the Extra Amount column of the other sheets."""
+    sheet = wb.create_sheet("Extra Amounts")
+    cols = ["Date", "Vehicle", "Vendor Name", "Reason", "Details", "Amount", "Status", "Invoice", "Added By"]
+    sheet.append(cols)
+    _style_range(sheet, 1, 1, len(cols), HEADER_FILL, WHITE_BOLD)
+    vendors = {s.number: s.vendor or None for s in period.vehicles}
+    for e in sorted(period.extras, key=lambda x: (x.extra_date, x.vehicle_number, x.id)):
+        sheet.append([e.extra_date, e.vehicle_number, vendors.get(e.vehicle_number), e.reason, e.note, e.amount,
+                      "Paid" if e.payment_id else "Waiting", e.payment.invoice_no if e.payment else None,
+                      e.created_by.name if e.created_by else None])
+    sheet.append(["TOTAL", None, None, None, None, period.extra_total, None, None, None])
+    _style_range(sheet, sheet.max_row, 1, len(cols), TOTAL_FILL, BOLD)
+    for r in range(2, sheet.max_row + 1):
+        if r < sheet.max_row:
+            sheet.cell(row=r, column=1).number_format = "dd-mm-yyyy"
+        sheet.cell(row=r, column=6).number_format = MONEY
+    for letter, width in zip("ABCDEFGHI", (12, 13, 26, 30, 40, 14, 10, 18, 18)):
+        sheet.column_dimensions[letter].width = width
+    sheet.freeze_panes = "A2"
 
 
 def export_workbook(period: Period) -> io.BytesIO:
@@ -294,16 +357,19 @@ def export_workbook(period: Period) -> io.BytesIO:
     ws.title = "Payment Summary"
     fixed_cols = ["Vehicle Number", "Vendor Name", "Capacity", "Payment Status", "Fixed Amount", "Route"]
     per_day = ["Trips", "Passengers", "Fixed", "Capacity-wise", "Payout"]
+    # the Total block also carries the extra amounts, and its Payout is the vehicle's total with them
+    total_cols = ["Trips", "Passengers", "Fixed", "Capacity-wise", "Extra Amount", "Payout"]
     for i, name in enumerate(fixed_cols, start=1):
         ws.cell(row=1, column=i, value=name)
         ws.merge_cells(start_row=1, start_column=i, end_row=2, end_column=i)
     col = len(fixed_cols) + 1
     for d in dates + ["Total"]:
+        names = per_day if isinstance(d, date) else total_cols
         ws.cell(row=1, column=col, value=d.strftime("%d-%b-%Y (%a)") if isinstance(d, date) else d)
-        ws.merge_cells(start_row=1, start_column=col, end_row=1, end_column=col + len(per_day) - 1)
-        for j, name in enumerate(per_day):
+        ws.merge_cells(start_row=1, start_column=col, end_row=1, end_column=col + len(names) - 1)
+        for j, name in enumerate(names):
             ws.cell(row=2, column=col + j, value=name)
-        col += len(per_day)
+        col += len(names)
     last_col = col - 1
     _style_range(ws, 1, 1, last_col, HEADER_FILL, WHITE_BOLD)
     _style_range(ws, 2, 1, last_col, SUB_FILL, BOLD)
@@ -325,7 +391,7 @@ def export_workbook(period: Period) -> io.BytesIO:
                            calc.result.capacity_amount, calc.total]
             else:
                 values += [0, None, None, None, None]
-        values += [s.trips, s.passengers, s.fixed, s.capacity, s.total]
+        values += [s.trips, s.passengers, s.fixed, s.capacity, s.extra or None, s.total]
         ws.append(values)
         _style_range(ws, row, 1, last_col)
         row += 1
@@ -334,17 +400,20 @@ def export_workbook(period: Period) -> io.BytesIO:
     for b in period.dates:
         totals += [b.trips, b.passengers, b.fixed, b.capacity, b.total]
     t = period.totals
-    totals += [t.trips, t.passengers, t.fixed, t.capacity, t.total]
+    totals += [t.trips, t.passengers, t.fixed, t.capacity, period.extra_total, period.grand_total]
     ws.append(totals)
     _style_range(ws, row, 1, last_col, TOTAL_FILL, BOLD)
 
     fixed_amount_col = fixed_cols.index("Fixed Amount") + 1
+    total_base = len(fixed_cols) + 1 + len(dates) * len(per_day)
     for r in range(3, row + 1):
         ws.cell(row=r, column=fixed_amount_col).number_format = MONEY
-        for k in range(len(dates) + 1):
+        for k in range(len(dates)):
             base = len(fixed_cols) + 1 + k * len(per_day)
             for off in (2, 3, 4):
                 ws.cell(row=r, column=base + off).number_format = MONEY
+        for off in (2, 3, 4, 5):
+            ws.cell(row=r, column=total_base + off).number_format = MONEY
     for letter, width in zip("ABCDEF", (14, 26, 9, 14, 13, 34)):
         ws.column_dimensions[letter].width = width
     for c in range(len(fixed_cols) + 1, last_col + 1):
@@ -353,6 +422,7 @@ def export_workbook(period: Period) -> io.BytesIO:
 
     # Sheet 2: one row per vendor, with the vehicles it covers
     vendor_sheet(wb, period)
+    time_format = "h:mm AM/PM"   # 12-hour clock, as everywhere in the app
 
     # Sheet 2: trip audit
     audit = wb.create_sheet("Trip Audit")
@@ -365,18 +435,24 @@ def export_workbook(period: Period) -> io.BytesIO:
     for (number, day), calc in sorted(period.days.items(), key=lambda kv: (kv[0][1], kv[0][0])):
         for trip in sorted(calc.trips, key=lambda t: t.trip_time):
             line = period.lines[trip.id]
-            audit.append([day, number, vendors.get(number), trip.trip_code, trip.trip_time.strftime("%H:%M"),
+            audit.append([day, number, vendors.get(number), trip.trip_code, trip.trip_time,
                           trip.route_name, trip.status, trip.seat_capacity, trip.seats_booked, trip.paid_passengers,
-                          line.units, line.label, line.rate, line.amount, trip.revenue, line.reason, trip.remark])
+                          line.units, line.label + (" (special case)" if line.special else ""), line.rate, line.amount,
+                          trip.revenue, line.reason, trip.remark])
     money_cols = [head.index(name) + 1 for name in ("Rate", "Amount", "Revenue")]
+    start_col = head.index("Start") + 1
     for r in range(2, audit.max_row + 1):
         audit.cell(row=r, column=1).number_format = "dd-mm-yyyy"
+        audit.cell(row=r, column=start_col).number_format = time_format
         for c in money_cols:
             audit.cell(row=r, column=c).number_format = MONEY
-    for i, w in enumerate([12, 13, 24, 10, 8, 34, 12, 8, 8, 8, 8, 16, 10, 12, 12, 70, 30], start=1):
+    for i, w in enumerate([12, 13, 24, 10, 10, 34, 12, 8, 8, 8, 8, 16, 10, 12, 12, 70, 30], start=1):
         audit.column_dimensions[get_column_letter(i)].width = w
     audit.freeze_panes = "A2"
     audit.auto_filter.ref = f"A1:{get_column_letter(len(head))}{audit.max_row}"
+
+    # Sheet 4: the extra amounts added to vehicles in these dates
+    extras_sheet(wb, period)
 
     # Sheet 3/4: daily and route summaries
     for title, buckets, label in (("Daily Summary", period.dates, "Date"), ("Route Summary", period.routes, "Route")):
@@ -401,16 +477,19 @@ def export_workbook(period: Period) -> io.BytesIO:
     # Sheet 5: rules used
     rules = wb.create_sheet("Rules Applied")
     r = period.rules
+    now = local_now()
     for item in [
         ("Period", f"{period.start:%d-%m-%Y} to {period.end:%d-%m-%Y}"),
         ("Default fixed amount (2 trips / day)", r.default_fixed_amount),
         ("Capacity-wise rate for middle / non-fixed trips", r.middle_trip_rate),
         ("Rate for Capacity vehicles", r.capacity_vehicle_rate),
-        ("Morning fixed trip must start by", r.morning_cutoff.strftime("%H:%M")),
-        ("Evening fixed trip must start after", r.evening_cutoff.strftime("%H:%M")),
+        ("Vehicles above this many seats are paid per passenger on every trip", r.large_vehicle_threshold),
+        ("Morning fixed trip must start by", billing.fmt_time(r.morning_cutoff)),
+        ("Evening fixed trip must start after", billing.fmt_time(r.evening_cutoff)),
         ("Capacity-wise basis", billing.BASIS_LABELS.get(r.basis, r.basis)),
         ("If only one fixed trip qualifies", billing.POLICY_LABELS.get(r.single_anchor_policy, r.single_anchor_policy)),
-        ("Generated at (IST)", local_now().strftime("%d-%m-%Y %H:%M")),
+        ("Extra amounts in these dates", period.extra_total),
+        ("Generated at (IST)", f"{now:%d-%m-%Y} {billing.fmt_time(now.time())}"),
     ]:
         rules.append(list(item))
     rules.column_dimensions["A"].width = 48

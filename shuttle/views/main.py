@@ -79,7 +79,10 @@ def vehicle_statement(number: str):
     balance = balances.get(number)
     paid = payments.paid_days(start, end, [number])
     fines = payments.outstanding_fines(number)
-    settlement = payments.settle(balance.pending if balance else 0, fines, vehicle.vendor_type if vehicle else None)
+    # pending = days not paid + extra amounts waiting in these dates; settle them as the Pay page will
+    waiting = payments.waiting_extras(number, start, end)
+    days_pending = round((balance.pending if balance else 0) - sum(e.amount for e in waiting), 2)
+    settlement = payments.settle(days_pending, fines, vehicle.vendor_type if vehicle else None, waiting)
     return render_template("reports/statement.html", period=period, summary=summary,
                            vehicle=vehicle, number=number, balance=balance, fines=fines, s=settlement,
                            paid={day: hit.payment for (_, day), hit in paid.items()},

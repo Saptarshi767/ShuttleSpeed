@@ -22,9 +22,23 @@ CATEGORY_FILTERS = {
     "paid": "Paid",
     "fixed": "Fixed trips",
     "capacity": "Capacity-wise",
+    "special": "Special cases",
     "excluded": "No payment",
     "nonbillable": "Not billable (status)",
 }
+PAY_CHOICES = ("rules", "none", *billing.TRIP_RULES)   # how one trip is paid: rules, no payment, special case
+
+
+def _pay_label(trip: Trip) -> str:
+    if trip.excluded:
+        return "No payment"
+    if trip.pay_rule in billing.TRIP_RULES:
+        return f"Special case: {billing.TRIP_RULES[trip.pay_rule].lower()}"
+    return "As per the payment rules"
+
+
+def _trip_name(trip: Trip) -> str:
+    return f"{trip.trip_code} ({trip.vehicle_number}, {trip.trip_date:%d %b %Y} {billing.fmt_time(trip.trip_time)})"
 
 
 def _locked_message(trip: Trip, hit) -> str:
@@ -65,6 +79,8 @@ def ledger():
         if category == "fixed" and not (line and line.is_fixed):
             continue
         if category == "capacity" and not (line and line.category == billing.CAT_CAPACITY):
+            continue
+        if category == "special" and trip.pay_rule not in billing.TRIP_RULES:
             continue
         if category == "excluded" and not trip.excluded:
             continue
@@ -114,8 +130,48 @@ def toggle_exclude(trip_id: int):
         trip.remark = remark
     db.session.commit()
     state = "marked as No Payment" if trip.excluded else "included in payment again"
-    flash(f"Trip {trip.trip_code} ({trip.vehicle_number}, {trip.trip_date:%d-%m-%Y} {trip.trip_time:%H:%M}) {state}.", "success")
+    flash(f"Trip {trip.trip_code} ({trip.vehicle_number}, {trip.trip_date:%d-%m-%Y} {billing.fmt_time(trip.trip_time)}) {state}.", "success")
     return redirect(safe_next(request.form.get("next"), url_for("trips.ledger")))
+
+
+@bp.route("/trips/<int:trip_id>/rule", methods=["POST"])
+@login_required
+def set_rule(trip_id: int):
+    """Special case for one trip: pay it as the rules say, as fixed whatever its start time, as
+    capacity-wise, or not at all. Everything but the rules needs a reason; each change is audited."""
+    trip = db.session.get(Trip, trip_id) or abort(404)
+    back = redirect(safe_next(request.form.get("next"), url_for("trips.ledger")))
+    hit = payments.paid_day(trip.vehicle_number, trip.trip_date)
+    if hit is not None:
+        flash(_locked_message(trip, hit), "error")
+        return back
+    choice = request.form.get("payment") or "rules"
+    reason = " ".join((request.form.get("reason") or "").split())[:200]
+    if choice not in PAY_CHOICES:
+        flash("Choose how this trip is paid.", "error")
+        return back
+    if choice != "rules" and not reason:
+        flash("Give the reason for this special case, e.g. approved late start.", "error")
+        return back
+    before = _pay_label(trip)
+    if choice == "rules":
+        trip.pay_rule, trip.rule_note, trip.excluded = None, None, False
+    elif choice == "none":
+        trip.pay_rule, trip.rule_note, trip.excluded, trip.remark = None, None, True, reason
+    else:
+        trip.pay_rule, trip.rule_note, trip.excluded = choice, reason, False
+    after = _pay_label(trip)
+    if before == after and choice == "rules":
+        db.session.rollback()
+        flash(f"Trip {_trip_name(trip)} is already paid as the payment rules say.", "info")
+        return back
+    audit("trip_rule", f"{_trip_name(trip)}: {before} -> {after}" + (f" ({reason})" if reason else ""),
+          {"trip": trip.trip_code, "vehicle": trip.vehicle_number, "date": trip.trip_date, "time": trip.trip_time,
+           "before": before, "after": after, "reason": reason}, commit=False)
+    db.session.commit()
+    flash(f"Trip {_trip_name(trip)}: {after.lower() if choice != 'rules' else 'paid as the payment rules say again'}. "
+          "The day is re-priced to match.", "success")
+    return back
 
 
 def _trip_from_form(trip: Trip, form) -> list[str]:
@@ -131,7 +187,13 @@ def _trip_from_form(trip: Trip, form) -> list[str]:
     if not trip_date:
         errors.append("Enter the trip date.")
     if not trip_time:
-        errors.append("Enter the start time (HH:MM).")
+        errors.append("Enter the start time, e.g. 8:30 AM.")
+    choice = form.get("payment")   # absent on older forms, which send the "excluded" checkbox
+    rule_note = " ".join((form.get("rule_note") or "").split())[:200] or None
+    if choice is not None and choice not in PAY_CHOICES:
+        errors.append("Choose how this trip is paid.")
+    elif choice in billing.TRIP_RULES and not rule_note:
+        errors.append("Give the reason for the special case.")
     if booked is None or booked < 0:
         errors.append("Seats booked must be zero or more.")
     actual_raw = (form.get("paid_passengers") or "").strip()
@@ -163,8 +225,18 @@ def _trip_from_form(trip: Trip, form) -> list[str]:
     trip.route_code = route.code if route else trip.route_code
     trip.driver_name = (form.get("driver_name") or "").strip() or None
     trip.status = (form.get("status") or "COMPLETED").strip().upper()
-    trip.excluded = bool(form.get("excluded"))
+    before = _pay_label(trip) if trip.id else None
+    if choice is None:
+        trip.excluded = bool(form.get("excluded"))
+    else:
+        trip.excluded = choice == "none"
+        trip.pay_rule = choice if choice in billing.TRIP_RULES else None
+        trip.rule_note = rule_note if choice in billing.TRIP_RULES else None
     trip.remark = (form.get("remark") or "").strip() or None
+    if before is not None and before != _pay_label(trip):
+        audit("trip_rule", f"{_trip_name(trip)}: {before} -> {_pay_label(trip)}" + (f" ({rule_note})" if rule_note else ""),
+              {"trip": trip.trip_code, "vehicle": trip.vehicle_number, "before": before, "after": _pay_label(trip),
+               "reason": rule_note}, commit=False)
     if not Vehicle.query.filter_by(number=vehicle).first():
         db.session.add(Vehicle(number=vehicle, capacity=capacity, route_name=trip.route_name,
                                payment_status=billing.default_status_for_capacity(capacity, get_rules())))
@@ -227,7 +299,7 @@ def trip_delete(trip_id: int):
             "route": trip.route_name, "seats_booked": trip.seats_booked, "actual": trip.paid_passengers}
     db.session.delete(trip)
     audit("trip_delete", f"Deleted trip {trip.trip_code} ({trip.vehicle_number}, {trip.trip_date:%d %b %Y} "
-                         f"{trip.trip_time:%H:%M})", info, commit=False)
+                         f"{billing.fmt_time(trip.trip_time)})", info, commit=False)
     db.session.commit()
     flash(f"Trip {trip.trip_code} deleted. Upload the trip file again to bring it back.", "info")
     return redirect(url_for("trips.ledger"))

@@ -20,7 +20,7 @@
       <div class="field"><label for="trip_code">Trip ID</label><input class="input" id="trip_code" name="trip_code" value="{{ val('trip_code', trip.trip_code) }}" placeholder="Left blank, one is generated"></div>
       <div class="field"><label for="trip_date">Date</label><input class="input" id="trip_date" name="trip_date" type="date" value="{{ f.get('trip_date') if form else (trip.trip_date.isoformat() if trip.trip_date else '') }}" required></div>
       <div class="field"><label for="trip_time">Start time</label><input class="input" id="trip_time" name="trip_time" type="time" value="{{ f.get('trip_time') if form else (trip.trip_time.strftime('%H:%M') if trip.trip_time else '') }}" required>
-        <div class="hint">Decides fixed or capacity-wise, so use the scheduled start.</div></div>
+        <div class="hint">{% if trip.trip_time and not form %}{{ trip.trip_time|t12 }}. {% endif %}Decides fixed or capacity-wise, so use the scheduled start.</div></div>
       <div class="field wide"><label for="route_name">Route</label><input class="input" id="route_name" name="route_name" list="route-list" value="{{ val('route_name', trip.route_name) }}" autocomplete="off">
         <datalist id="route-list">{% for r in routes %}<option value="{{ r }}">{% endfor %}</datalist></div>
     </fieldset>
@@ -35,7 +35,16 @@
           {% set cur = f.get('status') if form else trip.status %}
           {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if cur == s }}>{{ s|capitalize }}</option>{% endfor %}
         </select></div>
-      <div class="field wide"><label class="check"><input type="checkbox" name="excluded" value="1" {{ 'checked' if (f.get('excluded') if form else trip.excluded) }}> No payment for this trip</label></div>
+      {% set pay_cur = f.get('payment') if form else ('none' if trip.excluded else (trip.pay_rule if trip.pay_rule in billing.TRIP_RULES else 'rules')) %}
+      <div class="field"><label for="payment">Payment for this trip</label>
+        <select class="input" id="payment" name="payment" aria-describedby="pay-hint">
+          <option value="rules" {{ 'selected' if pay_cur == 'rules' }}>As the payment rules say</option>
+          <option value="FIXED" {{ 'selected' if pay_cur == 'FIXED' }}>Special case: fixed (start time not checked)</option>
+          <option value="CAPACITY" {{ 'selected' if pay_cur == 'CAPACITY' }}>Special case: capacity-wise</option>
+          <option value="none" {{ 'selected' if pay_cur == 'none' }}>No payment</option>
+        </select>
+        <div class="hint" id="pay-hint">A special case only changes this trip. Fixed works for the day's first or last trip of a fixed vehicle.</div></div>
+      <div class="field"><label for="rule_note">Reason for the special case</label><input class="input" id="rule_note" name="rule_note" maxlength="200" value="{{ val('rule_note', trip.rule_note) }}" placeholder="e.g. late start approved by operations"></div>
       <div class="field wide"><label for="remark">Remark</label><textarea class="input" id="remark" name="remark">{{ val('remark', trip.remark) }}</textarea></div>
     </fieldset>
   </fieldset>

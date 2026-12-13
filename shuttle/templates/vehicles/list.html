@@ -30,7 +30,7 @@
     </div>
   </form>
   {% if missing %}
-  <p class="filter-note">Showing active vehicles with no vendor email. Add one on each vehicle so its invoices and fine notices can be emailed. <a href="{{ url_for('fleet.vehicles', q=q or None, status=status or None, **range_args) }}">Show every vehicle</a></p>
+  <p class="filter-note">Showing active vehicles with no vendor email. Add one on each vehicle, or tick several and enter the email in the bar above the list, so their invoices and fine notices can be emailed. <a href="{{ url_for('fleet.vehicles', q=q or None, status=status or None, **range_args) }}">Show every vehicle</a></p>
   {% endif %}
 
   {% set can_edit, can_delete = current_user.can('edit_vehicles'), current_user.can('delete_vehicles') %}
@@ -49,6 +49,7 @@
       </select>
       <div class="money-input" style="width: 160px"><span>₹</span><input class="input input-sm" name="fixed_amount" inputmode="decimal" placeholder="Fixed / day" aria-label="Fixed amount per day"></div>
       <div class="money-input" style="width: 160px"><span>₹</span><input class="input input-sm" name="seat_rate" inputmode="decimal" placeholder="Rate / passenger" aria-label="Rate per passenger"></div>
+      <input class="input input-sm" name="vendor_email" type="email" placeholder="Correct vendor email" aria-label="Vendor email for the selected vehicles" autocomplete="off" style="width: 220px">
       <button class="btn btn-primary btn-sm" type="submit">Apply to selected</button>
       {% endif %}
       {% if can_delete %}
@@ -100,14 +101,14 @@
           <td class="num">{{ v.capacity or '—' }}</td>
           <td>{{ v.route_name or '—' }}</td>
           <td>{{ status_badge(v.payment_status) }}</td>
-          <td class="num">{% if v.payment_status == 'FIXED' %}{{ money(v.fixed_amount if v.fixed_amount is not none else settings.default_fixed_amount|float) }}{% if v.fixed_amount is none %}<span class="sub">default</span>{% endif %}<span class="sub">Sat {{ money(v.saturday_fixed_amount if v.saturday_fixed_amount is not none else settings.saturday_fixed_amount|float) }}</span>{% set win = billing.cutoff_window(v.terms(), rules) %}{% if win.own_morning %}<span class="sub">First trip by {{ win.morning_cutoff.strftime('%H:%M') }}</span>{% endif %}{% if win.own_evening %}<span class="sub">Last trip after {{ win.evening_cutoff.strftime('%H:%M') }}</span>{% endif %}{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="num">{% if v.payment_status == 'FIXED' %}{{ money(v.fixed_amount if v.fixed_amount is not none else settings.default_fixed_amount|float) }}{% if v.fixed_amount is none %}<span class="sub">default</span>{% endif %}<span class="sub">Sat {{ money(v.saturday_fixed_amount if v.saturday_fixed_amount is not none else settings.saturday_fixed_amount|float) }}</span>{% set win = billing.cutoff_window(v.terms(), rules) %}{% if win.own_morning %}<span class="sub">First trip by {{ win.morning_cutoff|t12 }}</span>{% endif %}{% if win.own_evening %}<span class="sub">Last trip after {{ win.evening_cutoff|t12 }}</span>{% endif %}{% else %}<span class="dash">—</span>{% endif %}</td>
           <td class="num">
             {% if v.seat_rate is not none %}{{ money(v.seat_rate) }}
             {% else %}{{ money((settings.middle_trip_rate if v.payment_status == 'FIXED' else settings.capacity_vehicle_rate)|float) }}<span class="sub">default</span>{% endif %}
           </td>
           {% set b = balances.get(v.number) %}
           <td class="num">{{ s.trips if s else 0 }}</td>
-          <td class="num strong">{% if s %}<a href="{{ url_for('main.vehicle_statement', number=v.number, **range_args) }}">{{ money(b.payout if b else s.total) }}</a>{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="num strong">{% if s %}<a href="{{ url_for('main.vehicle_statement', number=v.number, **range_args) }}">{{ money(b.payout if b else s.total) }}</a>{% if s.extra %}<span class="sub pos">incl. extra {{ money(s.extra) }}</span>{% endif %}{% else %}<span class="dash">—</span>{% endif %}</td>
           <td class="num">{% if b and b.paid %}<span class="pos">{{ money(b.paid) }}</span>{% else %}<span class="dash">—</span>{% endif %}</td>
           <td class="num">{% if b and b.pending %}<span class="strong">{{ money(b.pending) }}</span>{% elif b and b.paid %}<span class="tag tag-fixed">Settled</span>{% else %}<span class="dash">—</span>{% endif %}
             {% if fines_waiting.get(v.number) %}<a class="sub neg" href="{{ url_for('fines.fines', q=v.number) }}">Fines − {{ money(fines_waiting[v.number]) }}</a>{% endif %}</td>

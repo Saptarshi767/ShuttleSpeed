@@ -20,7 +20,7 @@
   <div class="statement-head">
     <dl class="terms">
       <dt>Vendor</dt><dd>{{ p.vendor_name or '—' }}</dd>
-      <dt>Email</dt><dd>{{ p.vendor_email or '—' }}</dd>
+      <dt>Email</dt><dd>{{ p.vendor_email or '—' }}{% if not p.is_void and current_user.can('make_payments') %} · <a href="#change-email">correct it</a>{% endif %}</dd>
       <dt>Phone</dt><dd>{{ p.vendor_phone or '—' }}</dd>
       <dt>Vehicle</dt><dd><a class="plate" href="{{ url_for('main.vehicle_statement', number=p.vehicle_number, **{'from': p.period_start.isoformat(), 'to': p.period_end.isoformat()}) }}">{{ p.vehicle_number }}</a></dd>
     </dl>
@@ -29,7 +29,7 @@
       <dt>Reference</dt><dd>{{ p.reference or '—' }}</dd>
       <dt>Recorded by</dt><dd>{{ p.paid_by.name if p.paid_by else '—' }}</dd>
       <dt>Invoice email</dt><dd>
-        {% if p.email_status == 'sent' %}<span class="tag tag-fixed">Emailed</span> {{ p.emailed_at|ist }} IST
+        {% if p.email_status == 'sent' %}<span class="tag tag-fixed">Emailed</span> {{ p.emailed_at|ist }}
         {% elif p.email_status == 'failed' %}<span class="tag tag-danger">Failed</span>
         {% else %}<span class="tag tag-capacity">{{ p.email_label }}</span>{% endif %}
         {% if p.email_error %}<span class="sub">{{ p.email_error }}</span>{% endif %}
@@ -38,6 +38,7 @@
     <dl class="ledger">
       <div><dt>Fixed</dt><span class="leader"></span><dd>{{ money(p.fixed_amount, 2) }}</dd></div>
       <div><dt>Capacity-wise<small>{{ p.passengers|inr }} passengers, {{ p.trips }} trips</small></dt><span class="leader"></span><dd>{{ money(p.capacity_amount, 2) }}</dd></div>
+      {% if p.extra_amount %}<div><dt>Extra amounts<small>{{ p.extras|length }} added</small></dt><span class="leader"></span><dd class="pos">+ {{ money(p.extra_amount, 2) }}</dd></div>{% endif %}
       <div><dt>Gross billing</dt><span class="leader"></span><dd>{{ money(p.gross, 2) }}</dd></div>
       {% if p.fine_amount %}<div class="minus"><dt>Less fines<small>{{ p.fines|length }} fine{{ 's' if p.fines|length != 1 }}</small></dt><span class="leader"></span><dd>- {{ money(p.fine_amount, 2) }}</dd></div>{% endif %}
       {% if p.vendor_type or p.tds_amount %}<div class="minus"><dt>Less TDS @ {{ '%g'|format(p.tds_rate) }}%<small>{{ p.vendor_type_label or 'Vendor' }}</small></dt><span class="leader"></span><dd>- {{ money(p.tds_amount, 2) }}</dd></div>{% endif %}
@@ -45,9 +46,10 @@
     </dl>
   </div>
   {% if p.note %}<p class="notice pay-note">{{ p.note }}</p>{% endif %}
-  {% if p.is_void %}<p class="notice pay-note">Voided {{ p.voided_at|ist }} IST by {{ p.voided_by.name if p.voided_by else '—' }}: {{ p.void_reason }}. These days are pending again.</p>{% endif %}
+  {% if p.is_void %}<p class="notice pay-note">Voided {{ p.voided_at|ist }} by {{ p.voided_by.name if p.voided_by else '—' }}: {{ p.void_reason }}. These days are pending again.</p>{% endif %}
 </section>
 
+{% if p.days %}
 <section class="panel" aria-labelledby="pd-h">
   <div class="panel-head"><h2 id="pd-h">Days on this invoice</h2><span class="note">Amounts as they were when paid</span></div>
   <div class="table-wrap">
@@ -58,10 +60,28 @@
         <tr><td class="nowrap">{{ d.day.strftime('%a %d %b %Y') }}</td><td class="num">{{ d.trips }}</td><td class="num">{{ d.passengers }}</td><td class="muted">{{ d.rule }}</td><td class="num strong">{{ money(d.amount, 2) }}</td></tr>
       {% endfor %}
       </tbody>
-      <tfoot><tr><td colspan="4">Gross billing</td><td class="num">{{ money(p.gross, 2) }}</td></tr></tfoot>
+      <tfoot><tr><td colspan="4">{{ 'Days total' if p.extra_amount else 'Gross billing' }}</td><td class="num">{{ money(p.trip_amount, 2) }}</td></tr></tfoot>
     </table>
   </div>
 </section>
+{% endif %}
+
+{% if p.extras %}
+<section class="panel" aria-labelledby="pe-h">
+  <div class="panel-head"><h2 id="pe-h">Extra amounts added</h2><span class="note">{{ 'Back to waiting if this payment is voided' if not p.is_void else '' }}</span></div>
+  <div class="table-wrap">
+    <table class="table">
+      <thead><tr><th scope="col">Date</th><th scope="col">Reason</th><th scope="col">Details</th><th scope="col" class="num">Amount</th></tr></thead>
+      <tbody>
+      {% for e in p.extras %}
+        <tr><td class="nowrap">{{ e.extra_date.strftime('%d %b %Y') }}</td><td>{{ e.reason }}</td><td class="muted">{{ e.note or '' }}</td><td class="num strong pos">+ {{ money(e.amount, 2) }}</td></tr>
+      {% endfor %}
+      </tbody>
+      <tfoot><tr><td colspan="3">Total extra amounts</td><td class="num pos">+ {{ money(p.extra_amount, 2) }}</td></tr></tfoot>
+    </table>
+  </div>
+</section>
+{% endif %}
 
 {% if p.fines %}
 <section class="panel" aria-labelledby="pf-h">
@@ -77,6 +97,28 @@
       <tfoot><tr><td colspan="3">Total fines</td><td class="num neg">- {{ money(p.fine_amount, 2) }}</td></tr></tfoot>
     </table>
   </div>
+</section>
+{% endif %}
+
+{% if current_user.can('make_payments') and not p.is_void %}
+<section class="section" id="change-email" aria-labelledby="ce-h">
+  <h2 class="section-title" id="ce-h">Correct the vendor email</h2>
+  <form class="void-form" method="post" action="{{ url_for('payments.change_email', payment_id=p.id) }}" data-busy="Saving…">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <p class="muted">{{ 'Email on this invoice: ' ~ p.vendor_email ~ '.' if p.vendor_email else 'This invoice has no email yet.' }} Enter the right address; the change is recorded in the audit log.</p>
+    <div class="void-row">
+      <label class="sr-only" for="vendor_email">Vendor email</label>
+      <input class="input" id="vendor_email" name="vendor_email" type="email" value="{{ p.vendor_email or '' }}" required autocomplete="off" placeholder="accounts@vendor.com">
+    </div>
+    {% if current_user.can('edit_vehicles') %}
+    <label class="check"><input type="checkbox" name="update_vehicle" value="1" checked> Also save it on vehicle {{ p.vehicle_number }}, for its next invoices and fine notices</label>
+    {% if p.vendor_name %}<label class="check"><input type="checkbox" name="update_vendor" value="1" checked> and on the other vehicles of {{ p.vendor_name }} that have {{ 'the same address' if p.vendor_email else 'no email' }}</label>{% endif %}
+    {% endif %}
+    <div class="void-row">
+      <button class="btn btn-secondary" type="submit">Save email</button>
+      <button class="btn btn-primary" type="submit" name="send" value="1">Save and email the invoice</button>
+    </div>
+  </form>
 </section>
 {% endif %}
 
