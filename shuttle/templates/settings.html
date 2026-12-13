@@ -39,7 +39,7 @@
         <div class="field"><label for="capacity_vehicle_rate">Rate for capacity vehicles</label><div class="money-input"><span>₹</span><input class="input" id="capacity_vehicle_rate" name="capacity_vehicle_rate" value="{{ s.capacity_vehicle_rate }}" inputmode="decimal"></div><div class="hint">Per passenger, every trip.</div></div>
         <div class="field"><label for="basis">Count passengers using</label>
           <select class="input" id="basis" name="basis">{% for k, v in billing.BASIS_LABELS.items() %}<option value="{{ k }}" {{ 'selected' if s.basis == k }}>{{ v }}</option>{% endfor %}</select></div>
-        <div class="field"><label for="large_vehicle_threshold">Capacity-wise for vehicles above</label><input class="input" id="large_vehicle_threshold" name="large_vehicle_threshold" type="number" min="1" inputmode="numeric" value="{{ s.large_vehicle_threshold }}" aria-describedby="lvt-hint"><div class="hint" id="lvt-hint">Seats. Every vehicle with more seats is paid per passenger on every trip, whatever its own terms say.</div></div>
+        <div class="field"><label for="large_vehicle_threshold">Capacity-wise for vehicles above</label><input class="input" id="large_vehicle_threshold" name="large_vehicle_threshold" type="number" min="1" inputmode="numeric" value="{{ s.large_vehicle_threshold }}" aria-describedby="lvt-hint"><div class="hint" id="lvt-hint">Seats. Every vehicle with more seats is paid per passenger on every trip, unless an administrator has set it to Fixed as a special case.</div></div>
         <div class="field"><label for="billable_statuses">Trip statuses that are paid</label><input class="input" id="billable_statuses" name="billable_statuses" value="{{ s.billable_statuses }}" aria-describedby="bs-hint"><div class="hint" id="bs-hint">Comma separated, for example COMPLETED.</div></div>
         <div class="field wide"><label for="company_name">Company name</label><input class="input" id="company_name" name="company_name" value="{{ s.company_name }}" maxlength="60"><div class="hint">Shown in the navigation and page titles.</div></div>
       </fieldset>
@@ -66,7 +66,7 @@
     <p class="muted rules-lede">All of them apply together, to every vehicle-day.</p>
     <ol class="rule-steps" id="rules-in-order">
       <li><b>Trips that count:</b> trips with status {{ s.billable_statuses }}. A trip marked no payment is left out. Passengers are the actual count from the Time Wise file.</li>
-      <li><b>Above {{ rules.large_vehicle_threshold }} seats</b>, and every Capacity vehicle: every trip is capacity-wise, {{ money(rules.capacity_vehicle_rate) }} per passenger. Nothing below applies to them.</li>
+      <li><b>Above {{ rules.large_vehicle_threshold }} seats</b>, and every Capacity vehicle: every trip is capacity-wise, {{ money(rules.capacity_vehicle_rate) }} per passenger. Nothing below applies to them. Special case: an administrator can set a vehicle above {{ rules.large_vehicle_threshold }} seats to Fixed (Vehicles, Edit); it is then paid like the fixed vehicles below.</li>
       <li><b>Fixed vehicles</b> (up to {{ rules.large_vehicle_threshold }} seats): the day's trips in time order.
         <ol type="a">
           <li>First trip: <b>fixed</b> if it leaves by <b>{{ m_cut }}</b>. After {{ m_cut }}, capacity-wise.</li>

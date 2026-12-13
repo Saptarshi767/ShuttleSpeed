@@ -8,6 +8,8 @@ apply together; there is no setting that switches one off (user, 13 Dec 2026).
 2. Capacity vehicles. A vehicle set to CAPACITY, and every vehicle with more seats than the
    large-vehicle threshold (27) whatever its stored status (effective_status), is paid per
    passenger on every trip, at its own rate or the capacity rate (Rs 75). Nothing below applies.
+   Special case: an administrator can set a vehicle above 27 seats to Fixed (fixed_above_limit);
+   it is then priced by rules 3-7 like any fixed vehicle.
 3. Fixed vehicles. The day's trips are taken in time order:
    a. the first trip is fixed if it leaves by the morning cut-off (Payment rules, now 10:35 AM);
       later than that it is capacity-wise;
@@ -118,6 +120,9 @@ class VehicleTerms:
     # this vehicle's own cut-offs for its first / last trip; None = the Payment rules times
     morning_cutoff: time | None = None
     evening_cutoff: time | None = None
+    # special case set by an administrator: paid as its status says (Fixed) although it is above
+    # the large-vehicle threshold (rule 2)
+    fixed_above_limit: bool = False
 
 
 @dataclass(frozen=True)
@@ -222,9 +227,10 @@ def default_status_for_capacity(capacity: int | None, rules: Rules) -> str:
 
 
 def effective_status(terms: "VehicleTerms", rules: Rules) -> str:
-    """How a vehicle is actually paid: above the large-vehicle threshold it is always
-    CAPACITY ("Above 27 all vehicles are capacity wise"), whatever status is stored."""
-    if is_large(terms.capacity, rules):
+    """How a vehicle is actually paid: above the large-vehicle threshold it is CAPACITY ("Above 27
+    all vehicles are capacity wise"), whatever status is stored, unless an administrator made it a
+    Fixed special case (fixed_above_limit)."""
+    if is_large(terms.capacity, rules) and not terms.fixed_above_limit:
         return CAPACITY
     return terms.payment_status
 

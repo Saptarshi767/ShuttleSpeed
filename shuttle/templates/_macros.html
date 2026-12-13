@@ -34,6 +34,31 @@
 {% else %}<span class="tag tag-none">No trips</span>{% endif %}
 {%- endmacro %}
 
+{# "Special case" for one trip (trips.set_rule): pay it as the rules say, as fixed (its time is not
+   checked), capacity-wise, or not at all, with a reason. On the Trip ledger and the vehicle statement.
+   `fixed_day`: the vehicle is paid as Fixed, so "fixed" is offered. `next_url`: where to come back to. #}
+{% macro special_case_control(trip, fixed_day, next_url) -%}
+{% set cur = 'none' if trip.excluded else (trip.pay_rule if trip.pay_rule in billing.TRIP_RULES else 'rules') %}
+<details class="pop special-pop">
+  <summary class="btn btn-secondary btn-sm" aria-label="Special case for trip {{ trip.trip_code }} at {{ trip.trip_time|t12 }}">Special case</summary>
+  <form class="pop-body pay-rule" method="post" action="{{ url_for('trips.set_rule', trip_id=trip.id) }}">
+    <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+    <input type="hidden" name="next" value="{{ next_url }}">
+    <p><b>Special case</b> for the {{ trip.trip_time|t12 }} trip of {{ trip.vehicle_number }}: choose how it is paid. The other trips that day are re-priced to match, and the change is kept in the audit log.</p>
+    <fieldset class="rule-pick">
+      <legend class="sr-only">Pay this trip</legend>
+      <label class="check"><input type="radio" name="payment" value="rules" {{ 'checked' if cur == 'rules' }}> As the payment rules say</label>
+      {% if fixed_day %}<label class="check"><input type="radio" name="payment" value="FIXED" {{ 'checked' if cur == 'FIXED' }}> <span>Special case: fixed<span class="sub">Its start time is not checked. Only a first or last trip takes the fixed amount.</span></span></label>{% endif %}
+      <label class="check"><input type="radio" name="payment" value="CAPACITY" {{ 'checked' if cur == 'CAPACITY' }}> Special case: capacity-wise</label>
+      <label class="check"><input type="radio" name="payment" value="none" {{ 'checked' if cur == 'none' }}> No payment</label>
+    </fieldset>
+    <label class="label-sm" for="reason-{{ trip.id }}">Reason <span class="muted">(needed for a special case)</span></label>
+    <input class="input input-sm" id="reason-{{ trip.id }}" name="reason" maxlength="200" value="{{ trip.rule_note or (trip.remark if trip.excluded else '') or '' }}" placeholder="e.g. late start approved">
+    <button class="btn btn-primary btn-sm" type="submit">Save</button>
+  </form>
+</details>
+{%- endmacro %}
+
 {# vendor filter dropdown, used on every list that can be narrowed to one vendor #}
 {% macro vendor_select(vendors, current, id="vendor") -%}
 <div class="field"><label for="{{ id }}">Vendor</label>

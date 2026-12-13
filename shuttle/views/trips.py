@@ -66,6 +66,8 @@ def ledger():
         query = query.filter(Trip.route_name.ilike(f"%{route_q}%"))
     trips = query.order_by(Trip.trip_date.desc(), Trip.vehicle_number, Trip.trip_time).all()
     paid = payments.paid_days(start, end)
+    # how many trips in these dates have a special case, for the line above the table
+    special_count = sum(1 for t in trips if t.pay_rule in billing.TRIP_RULES)
 
     rows = []
     for trip in trips:
@@ -112,7 +114,7 @@ def ledger():
         total_amount=total_amount, page=page, pages=pages, per_page=DAYS_PER_PAGE,
         period=period, vehicle_q=vehicle_q, route_q=route_q,
         category=category, categories=CATEGORY_FILTERS, paid=paid, vendor=vendor, vendors=vendor_names(),
-        routes=[r.name for r in Route.query.order_by(Route.name).all()],
+        routes=[r.name for r in Route.query.order_by(Route.name).all()], special_count=special_count,
     )
 
 

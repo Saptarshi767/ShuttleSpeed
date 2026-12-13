@@ -35,7 +35,12 @@
         <div class="nav-group-label">Settlement</div>
         {% if cu.can('view_dashboard') %}{{ nav_link(ep == 'main.dashboard', url_for('main.dashboard'), 'This period') }}{% endif %}
         {% if cu.can('view_report') %}{{ nav_link(ep in ('main.payment_report', 'main.vehicle_statement'), url_for('main.payment_report'), 'Payment report') }}{% endif %}
-        {% if cu.can('view_trips') %}{{ nav_link(ep.startswith('trips.') and not ep.startswith('trips.upload'), url_for('trips.ledger'), 'Trip ledger') }}{% endif %}
+        {% if cu.can('view_trips') %}
+        {% set on_special = ep == 'trips.ledger' and request.args.get('category') == 'special' %}
+        {{ nav_link(ep.startswith('trips.') and not ep.startswith('trips.upload') and not on_special, url_for('trips.ledger'), 'Trip ledger') }}
+        {# trips whose pay was changed by hand (Special case on a trip's row) #}
+        {{ nav_link(on_special, url_for('trips.ledger', category='special'), 'Special cases') }}
+        {% endif %}
       </div>
       {% endif %}
       {% if cu.can('view_vehicles') or cu.can('view_payments') or cu.can('view_fines') or cu.can('view_extras') %}

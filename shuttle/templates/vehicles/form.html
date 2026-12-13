@@ -41,10 +41,12 @@
         <div class="field wide">
           <div class="choice-row" role="radiogroup" aria-label="Payment status">
             <label class="choice"><input type="radio" name="payment_status" value="FIXED" {{ 'checked' if status_value == 'FIXED' }}>
-              <span class="choice-box"><b>Fixed</b><span>A fixed amount a day: half for the first trip, half for the last. Other trips are paid per passenger. Only for vehicles up to {{ settings.large_vehicle_threshold }} seats.</span></span></label>
+              <span class="choice-box"><b>Fixed</b><span>A fixed amount a day: half for the first trip, half for the last. Other trips are paid per passenger. For vehicles up to {{ settings.large_vehicle_threshold }} seats; above that only as a special case, set by an administrator.</span></span></label>
             <label class="choice"><input type="radio" name="payment_status" value="CAPACITY" {{ 'checked' if status_value == 'CAPACITY' }}>
-              <span class="choice-box"><b>Capacity</b><span>Every trip is paid per passenger. Every vehicle over {{ settings.large_vehicle_threshold }} seats is paid this way.</span></span></label>
+              <span class="choice-box"><b>Capacity</b><span>Every trip is paid per passenger. Every vehicle over {{ settings.large_vehicle_threshold }} seats is paid this way, unless an administrator sets it to Fixed.</span></span></label>
           </div>
+          {% if not is_new and vehicle.is_fixed_special %}<p class="hint special-case-note">Special case: paid as Fixed although it has {{ vehicle.capacity }} seats, set by an administrator. Choose Capacity to go back to the {{ settings.large_vehicle_threshold }}-seat rule.</p>
+          {% elif current_user.is_admin and vehicle.capacity and vehicle.capacity > settings.large_vehicle_threshold|int %}<p class="hint">This vehicle has {{ vehicle.capacity }} seats. Choosing Fixed makes it a special case, paid like a fixed vehicle (only administrators can).</p>{% endif %}
         </div>
         <div class="field" data-show-fixed><label for="fixed_amount">Fixed amount per day</label>
           <div class="money-input"><span>₹</span><input class="input" id="fixed_amount" name="fixed_amount" inputmode="decimal" value="{{ val('fixed_amount', vehicle.fixed_amount) }}" placeholder="{{ settings.default_fixed_amount }}" aria-describedby="fixed-hint"></div>
@@ -85,7 +87,7 @@
       <li>The last trip is fixed if it leaves <b>after {{ window.evening_cutoff|t12 }}</b>{% if window.own_evening %} (this vehicle){% endif %}. At that time or earlier, it is paid per passenger.</li>
       <li>Each fixed trip gets <b>half the fixed amount</b>: ₹{{ (fx / 2)|inr(0 if (fx / 2) == (fx / 2)|round else 2) }} of ₹{{ fx|inr }}. A day with one trip is paid the same way.</li>
       <li>Every trip in between is paid <b>₹{{ settings.middle_trip_rate }} per passenger</b>, unless this vehicle has its own rate.</li>
-      <li>Vehicles with more than <b>{{ settings.large_vehicle_threshold }} seats</b> are always paid per passenger on every trip.</li>
+      <li>Vehicles with more than <b>{{ settings.large_vehicle_threshold }} seats</b> are paid per passenger on every trip, unless an administrator sets one to Fixed as a special case.</li>
       <li>Trips marked no payment are left out before any of this is worked out. A single trip can be set as a special case in the trip ledger.</li>
     </ol>
     {% if not is_new %}

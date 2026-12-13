@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import icon, money, category_badge, mode_badge, empty_state, vendor_select %}
+{% from "_macros.html" import icon, money, category_badge, mode_badge, empty_state, vendor_select, special_case_control %}
 {% set range_args = {'from': period.start.isoformat(), 'to': period.end.isoformat()} %}
 {% set base_args = {'from': period.start.isoformat(), 'to': period.end.isoformat(), 'vehicle': vehicle_q, 'route': route_q, 'category': category, 'vendor': vendor} %}
 {% set filtered = vehicle_q or route_q or category or vendor %}
@@ -36,8 +36,11 @@
     <span>Amount <b>{{ money(total_amount, 2) }}</b></span>
     <span class="muted">A fixed amount is shown half on the first trip and half on the last.</span>
   </div>
+  <p class="feature-hint">{% if can_edit %}<b>Special case:</b> to change how one trip is paid (fixed, capacity-wise or no payment, with a reason), use <b>Special case</b> on its row. {% endif %}{{ special_count }} special case{{ 's' if special_count != 1 }} in these dates{% if special_count and category != 'special' %} · <a href="{{ url_for('trips.ledger', category='special', **range_args) }}">Show them</a>{% endif %}.</p>
   {% if not groups %}
-    {% if filtered %}
+    {% if category == 'special' %}
+      {{ empty_state("No special cases in these dates", "A special case changes how one trip is paid. Use Special case on a trip's row in the Trip ledger or on the vehicle's statement.", url_for('trips.ledger', **range_args), "Show all trips") }}
+    {% elif filtered %}
       {{ empty_state("No trips match these filters", "Clear the vehicle, route, vendor or category filter, or widen the dates.", url_for('trips.ledger', **range_args), "Clear filters") }}
     {% else %}
       {{ empty_state("No trips in these dates", "Upload the admin-trips export, or add a trip by hand.", url_for('trips.uploads') ~ '#trips', "Upload trips") }}
@@ -87,25 +90,7 @@
               {% elif not can_edit %}
               <a class="btn btn-quiet btn-sm" href="{{ url_for('trips.trip_edit', trip_id=trip.id) }}" aria-label="View trip {{ trip.trip_code }}">View</a>
               {% else %}
-              {% set cur = 'none' if trip.excluded else (trip.pay_rule if trip.pay_rule in billing.TRIP_RULES else 'rules') %}
-              <details class="pop">
-                <summary class="btn btn-quiet btn-sm">Pay rule</summary>
-                <form class="pop-body pay-rule" method="post" action="{{ url_for('trips.set_rule', trip_id=trip.id) }}">
-                  <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
-                  <input type="hidden" name="next" value="{{ request.full_path }}">
-                  <p>How the {{ trip.trip_time|t12 }} trip of {{ trip.vehicle_number }} is paid. The other trips that day are re-priced to match.</p>
-                  <fieldset class="rule-pick">
-                    <legend class="sr-only">Pay this trip</legend>
-                    <label class="check"><input type="radio" name="payment" value="rules" {{ 'checked' if cur == 'rules' }}> As the payment rules say</label>
-                    {% if fixed_day %}<label class="check"><input type="radio" name="payment" value="FIXED" {{ 'checked' if cur == 'FIXED' }}> <span>Special case: fixed<span class="sub">Its start time is not checked. Only a first or last trip takes the fixed amount.</span></span></label>{% endif %}
-                    <label class="check"><input type="radio" name="payment" value="CAPACITY" {{ 'checked' if cur == 'CAPACITY' }}> Special case: capacity-wise</label>
-                    <label class="check"><input type="radio" name="payment" value="none" {{ 'checked' if cur == 'none' }}> No payment</label>
-                  </fieldset>
-                  <label class="sr-only" for="reason-{{ trip.id }}">Reason</label>
-                  <input class="input input-sm" id="reason-{{ trip.id }}" name="reason" maxlength="200" value="{{ trip.rule_note or (trip.remark if trip.excluded else '') or '' }}" placeholder="Reason, e.g. late start approved">
-                  <button class="btn btn-primary btn-sm" type="submit">Save</button>
-                </form>
-              </details>
+              {{ special_case_control(trip, fixed_day, request.full_path) }}
               <a class="btn btn-quiet btn-sm" href="{{ url_for('trips.trip_edit', trip_id=trip.id) }}" aria-label="Edit trip {{ trip.trip_code }}">Edit</a>
               {% endif %}
             </div>

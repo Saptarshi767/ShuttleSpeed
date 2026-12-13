@@ -111,6 +111,7 @@ class AuditLog(db.Model):
         "fine_cancel": "Fine cancelled",
         "extra_cancel": "Extra amount cancelled",
         "trip_rule": "Trip payment changed",
+        "vehicle_special_case": "Vehicle special case",
         "email_change": "Vendor email changed",
         "access_denied": "Access refused",
     }
@@ -312,6 +313,9 @@ class Vehicle(db.Model):
     # None = the Payment rules times
     morning_cutoff = db.Column(db.Time, nullable=True)
     evening_cutoff = db.Column(db.Time, nullable=True)
+    # special case: paid as Fixed although it has more seats than the large-vehicle threshold (27).
+    # Only an administrator can set it (Vehicles > Edit or bulk); uploads never undo it.
+    fixed_above_limit = db.Column(db.Boolean, nullable=False, default=False)
     remark = db.Column(db.Text, nullable=True)
     active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, nullable=False, default=utcnow)
@@ -334,7 +338,13 @@ class Vehicle(db.Model):
             saturday_fixed_amount=self.saturday_fixed_amount,
             morning_cutoff=self.morning_cutoff,
             evening_cutoff=self.evening_cutoff,
+            fixed_above_limit=bool(self.fixed_above_limit),
         )
+
+    @property
+    def is_fixed_special(self) -> bool:
+        """Paid as Fixed above the seat limit, as a special case set by an administrator."""
+        return bool(self.fixed_above_limit) and self.payment_status == billing.FIXED
 
 
 class Route(db.Model):
@@ -525,7 +535,8 @@ def upgrade_schema() -> None:
     added = {
         "vehicles": (("vendor_email", "VARCHAR(255)"), ("vendor_phone", "VARCHAR(20)"),
                      ("vendor_type", "VARCHAR(20) NOT NULL DEFAULT 'INDIVIDUAL'"),
-                     ("saturday_fixed_amount", "FLOAT"), ("morning_cutoff", "TIME"), ("evening_cutoff", "TIME")),
+                     ("saturday_fixed_amount", "FLOAT"), ("morning_cutoff", "TIME"), ("evening_cutoff", "TIME"),
+                     ("fixed_above_limit", "BOOLEAN NOT NULL DEFAULT FALSE")),
         "users": (("must_change_password", "BOOLEAN NOT NULL DEFAULT FALSE"),),
         "payments": (("gross_amount", "FLOAT"), ("fine_amount", "FLOAT NOT NULL DEFAULT 0"),
                      ("vendor_type", "VARCHAR(20)"), ("tds_rate", "FLOAT NOT NULL DEFAULT 0"),

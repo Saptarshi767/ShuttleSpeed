@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
-from flask_login import login_required
+from flask_login import current_user, login_required
 from sqlalchemy import func, or_
 
 from .. import billing, payments
@@ -127,11 +127,28 @@ def _vehicle_from_form(vehicle: Vehicle, form) -> list[str]:
     if dropped:
         flash(f"Own times not kept for {number}: {'; '.join(dropped)}. A vehicle's own times can only make "
               "the fixed amount easier to get.", "info")
-    # "Above 27 all vehicles are capacity wise": a larger vehicle is always paid per passenger
-    if status == billing.FIXED and billing.is_large(capacity, rules):
-        status = billing.CAPACITY
-        flash(f"{number} has {capacity} seats, so it is paid capacity-wise: vehicles above "
-              f"{rules.large_vehicle_threshold} seats are paid per passenger on every trip.", "info")
+    # "Above 27 all vehicles are capacity wise", except a special case that only an administrator can
+    # set (user, 13 Dec 2026): a larger vehicle saved as Fixed by an administrator stays Fixed, with no
+    # message. Anyone may edit a vehicle that already is such a special case without undoing it.
+    large = billing.is_large(capacity, rules)
+    was_special = vehicle.is_fixed_special
+    special = False
+    if status == billing.FIXED and large:
+        if current_user.is_admin or was_special:
+            special = True
+        else:
+            status = billing.CAPACITY
+            flash(f"{number} has {capacity} seats, so it stays capacity-wise: only an administrator can set a "
+                  f"vehicle above {rules.large_vehicle_threshold} seats to Fixed.", "info")
+    if special and not was_special:
+        audit("vehicle_special_case", f"{number} ({capacity} seats) paid as Fixed as a special case, above "
+                                      f"{rules.large_vehicle_threshold} seats",
+              {"vehicle": number, "capacity": capacity, "fixed": fixed, "special": True}, commit=False)
+    elif was_special and not special and large:
+        audit("vehicle_special_case", f"{number} ({capacity} seats) back to capacity-wise (the {rules.large_vehicle_threshold}"
+                                      "-seat rule)", {"vehicle": number, "capacity": capacity, "special": False},
+              commit=False)
+    vehicle.fixed_above_limit = special
     vehicle.vendor_type = vendor_type
     vehicle.saturday_fixed_amount = sat
     vehicle.morning_cutoff = cutoffs["morning_cutoff"]
@@ -285,13 +302,18 @@ def vehicle_bulk():
         flash("Choose a payment status, fixed amount, rate or vendor email to apply.", "error")
         return back
     rules = get_rules()
-    count, kept_capacity, emails = 0, [], []
+    count, kept_capacity, emails, specials = 0, [], [], []
     for vehicle in Vehicle.query.filter(Vehicle.id.in_(ids)).order_by(Vehicle.number).all():
         if status in billing.PAYMENT_STATUSES:
-            if status == billing.FIXED and billing.is_large(vehicle.capacity, rules):
-                kept_capacity.append(vehicle.number)   # above the seat threshold: always capacity
+            large = billing.is_large(vehicle.capacity, rules)
+            if status == billing.FIXED and large and not (current_user.is_admin or vehicle.is_fixed_special):
+                kept_capacity.append(vehicle.number)   # above the seat threshold: Fixed only by an administrator
             else:
+                special = status == billing.FIXED and large   # an administrator's special case
+                if special and not vehicle.is_fixed_special:
+                    specials.append(vehicle.number)
                 vehicle.payment_status = status
+                vehicle.fixed_above_limit = special
         if fixed is not None and fixed >= 0:
             vehicle.fixed_amount = fixed
         if rate is not None and rate >= 0:
@@ -304,11 +326,16 @@ def vehicle_bulk():
         audit("email_change", f"Vendor email set to {email} on {len(emails)} vehicle{'s' if len(emails) != 1 else ''} "
                               f"in bulk ({', '.join(n for n, _ in emails[:20])})",
               {"new": email, "vehicles": {n: old for n, old in emails}}, commit=False)
+    if specials:
+        audit("vehicle_special_case", f"Paid as Fixed as a special case, above {rules.large_vehicle_threshold} seats, "
+                                      f"in bulk: {', '.join(specials[:20])}", {"vehicles": specials}, commit=False)
     db.session.commit()
-    flash(f"Updated {count} vehicle(s)." + (f" Vendor email is now {email} on {len(emails)} of them." if emails else ""),
+    flash(f"Updated {count} vehicle(s)." + (f" Vendor email is now {email} on {len(emails)} of them." if emails else "")
+          + (f" Fixed as a special case (above {rules.large_vehicle_threshold} seats): {', '.join(specials)}." if specials else ""),
           "success")
     if kept_capacity:
-        flash(f"Kept as capacity, being above {rules.large_vehicle_threshold} seats: {', '.join(kept_capacity)}.", "info")
+        flash(f"Kept as capacity: only an administrator can set vehicles above {rules.large_vehicle_threshold} seats "
+              f"to Fixed ({', '.join(kept_capacity)}).", "info")
     return redirect(url_for("fleet.vehicles"))
 
 

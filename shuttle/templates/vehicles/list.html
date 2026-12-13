@@ -81,7 +81,8 @@
           <th scope="col" class="num">Fixed / day</th>
           <th scope="col" class="num">Per passenger</th>
           <th scope="col" class="num">Trips</th>
-          <th scope="col" class="num">Payout <span class="sr-only">{{ period.start.strftime('%d %b') }} to {{ period.end.strftime('%d %b') }}</span></th>
+          <th scope="col" class="num">Extra amount</th>
+          <th scope="col" class="num">Payout <span class="sr-only">{{ period.start.strftime('%d %b') }} to {{ period.end.strftime('%d %b') }}, trips plus extra amounts</span><span class="sub th-sub" aria-hidden="true">trips + extra</span></th>
           <th scope="col" class="num">Paid</th>
           <th scope="col" class="num">Pending</th>
           <th scope="col"><span class="sr-only">Actions</span></th>
@@ -100,7 +101,7 @@
           </td>
           <td class="num">{{ v.capacity or '—' }}</td>
           <td>{{ v.route_name or '—' }}</td>
-          <td>{{ status_badge(v.payment_status) }}</td>
+          <td>{{ status_badge(v.payment_status) }}{% if v.is_fixed_special %}<span class="sub special-case" title="Paid as Fixed although it has {{ v.capacity }} seats: set by an administrator">Special case · {{ v.capacity }} seats</span>{% endif %}</td>
           <td class="num">{% if v.payment_status == 'FIXED' %}{{ money(v.fixed_amount if v.fixed_amount is not none else settings.default_fixed_amount|float) }}{% if v.fixed_amount is none %}<span class="sub">default</span>{% endif %}<span class="sub">Sat {{ money(v.saturday_fixed_amount if v.saturday_fixed_amount is not none else settings.saturday_fixed_amount|float) }}</span>{% set win = billing.cutoff_window(v.terms(), rules) %}{% if win.own_morning %}<span class="sub">First trip by {{ win.morning_cutoff|t12 }}</span>{% endif %}{% if win.own_evening %}<span class="sub">Last trip after {{ win.evening_cutoff|t12 }}</span>{% endif %}{% else %}<span class="dash">—</span>{% endif %}</td>
           <td class="num">
             {% if v.seat_rate is not none %}{{ money(v.seat_rate) }}
@@ -108,7 +109,9 @@
           </td>
           {% set b = balances.get(v.number) %}
           <td class="num">{{ s.trips if s else 0 }}</td>
-          <td class="num strong">{% if s %}<a href="{{ url_for('main.vehicle_statement', number=v.number, **range_args) }}">{{ money(b.payout if b else s.total) }}</a>{% if s.extra %}<span class="sub pos">incl. extra {{ money(s.extra) }}</span>{% endif %}{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="num">{% if s and s.extra %}<a class="pos strong" href="{{ url_for('extras.extras', q=v.number, show='all') }}" title="{{ s.extras|map(attribute='reason')|join(', ') }}">+ {{ money(s.extra) }}</a>{% else %}<span class="dash">—</span>{% endif %}
+            {% if current_user.can('add_extras') %}<a class="sub" href="{{ url_for('extras.extras', vehicle=v.number) }}" aria-label="Add an extra amount for {{ v.number }}">+ Add</a>{% endif %}</td>
+          <td class="num strong">{% if s %}<a href="{{ url_for('main.vehicle_statement', number=v.number, **range_args) }}">{{ money(b.payout if b else s.total) }}</a>{% else %}<span class="dash">—</span>{% endif %}</td>
           <td class="num">{% if b and b.paid %}<span class="pos">{{ money(b.paid) }}</span>{% else %}<span class="dash">—</span>{% endif %}</td>
           <td class="num">{% if b and b.pending %}<span class="strong">{{ money(b.pending) }}</span>{% elif b and b.paid %}<span class="tag tag-fixed">Settled</span>{% else %}<span class="dash">—</span>{% endif %}
             {% if fines_waiting.get(v.number) %}<a class="sub neg" href="{{ url_for('fines.fines', q=v.number) }}">Fines − {{ money(fines_waiting[v.number]) }}</a>{% endif %}</td>

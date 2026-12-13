@@ -488,6 +488,9 @@ def export_workbook(period: Period) -> io.BytesIO:
         ("Capacity-wise rate for fixed vehicles", r.middle_trip_rate),
         ("Rate for Capacity vehicles", r.capacity_vehicle_rate),
         ("Vehicles above this many seats are paid per passenger on every trip", r.large_vehicle_threshold),
+        ("... unless an administrator set the vehicle to Fixed (special case)",
+         ", ".join(sorted(s.number for s in period.vehicles if s.vehicle is not None and s.vehicle.is_fixed_special
+                          and billing.is_large(s.vehicle.capacity, r))) or "none"),
         ("Capacity-wise basis", billing.BASIS_LABELS.get(r.basis, r.basis)),
         ("Extra amounts in these dates", period.extra_total),
         ("Generated at (IST)", f"{now:%d-%m-%Y} {billing.fmt_time(now.time())}"),

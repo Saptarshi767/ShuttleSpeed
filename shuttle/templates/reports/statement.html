@@ -1,8 +1,10 @@
 {% extends "base.html" %}
-{% from "_macros.html" import money, status_badge, category_badge, mode_badge, range_form, empty_state, day_strip, strip_legend %}
+{% from "_macros.html" import money, status_badge, category_badge, mode_badge, range_form, empty_state, day_strip, strip_legend, special_case_control %}
 {# how the vehicle is actually paid: above the large-vehicle threshold always capacity #}
 {% set paid_as = billing.effective_status(vehicle.terms(), period.rules) if vehicle else 'FIXED' %}
 {% set is_fixed = paid_as == 'FIXED' %}
+{# who may set a special case on a trip from here (same permission as the Trip ledger) #}
+{% set can_fix = current_user.can('edit_trips') %}
 {# the cut-offs that apply to this vehicle: its own times where they widen the Payment rules ones #}
 {% set win = billing.cutoff_window(vehicle.terms() if vehicle else none, period.rules) %}
 {% block title %}{{ number }} statement{% endblock %}
@@ -29,7 +31,7 @@
       </dl>
     </div>
     <dl class="terms">
-      <dt>Paid as</dt><dd>{{ status_badge(paid_as if vehicle else None) }}{% if not vehicle %} <span class="muted">(default rules)</span>{% elif paid_as != vehicle.payment_status %} <span class="muted">(above {{ period.rules.large_vehicle_threshold }} seats)</span>{% endif %}</dd>
+      <dt>Paid as</dt><dd>{{ status_badge(paid_as if vehicle else None) }}{% if not vehicle %} <span class="muted">(default rules)</span>{% elif paid_as != vehicle.payment_status %} <span class="muted">(above {{ period.rules.large_vehicle_threshold }} seats)</span>{% elif vehicle.is_fixed_special and billing.is_large(vehicle.capacity, period.rules) %} <span class="special-case-note">Special case: {{ vehicle.capacity }} seats, set by an administrator</span>{% endif %}</dd>
       {% if is_fixed %}
       {% set fx = vehicle.fixed_amount if vehicle and vehicle.fixed_amount is not none else period.rules.default_fixed_amount %}
       {% set fx_half = fx / 2 %}
@@ -45,7 +47,7 @@
     <dl class="ledger">
       <div><dt>Fixed<small>{{ summary.fixed_days }} day{{ 's' if summary.fixed_days != 1 }} with a fixed amount</small></dt><span class="leader"></span><dd>{{ money(summary.fixed, 2) }}</dd></div>
       <div><dt>Capacity-wise<small>{{ summary.passengers|inr }} passengers, {{ summary.trips }} trips</small></dt><span class="leader"></span><dd>{{ money(summary.capacity, 2) }}</dd></div>
-      {% if summary.extra %}<div><dt>Extra amounts<small><a href="#extras-h">{{ summary.extras|length }} in these dates</a></small></dt><span class="leader"></span><dd class="pos">+ {{ money(summary.extra, 2) }}</dd></div>{% endif %}
+      <div><dt>Extra amounts<small>{% if summary.extra %}<a href="#extras-h">{{ summary.extras|length }} in these dates</a>{% else %}None in these dates{% endif %}{% if current_user.can('add_extras') %}<span class="no-print"> · <a href="{{ url_for('extras.extras', vehicle=number, date=period.end.isoformat() if period.end <= today() else none) }}">Add</a></span>{% endif %}</small></dt><span class="leader"></span><dd class="{{ 'pos' if summary.extra }}">+ {{ money(summary.extra, 2) }}</dd></div>
       <div class="total"><dt>Gross billing</dt><span class="leader"></span><dd>{{ money(summary.total, 2) }}</dd></div>
       {% if balance %}
       <div><dt>Paid<small>{{ balance.invoices|length }} day{{ 's' if balance.invoices|length != 1 }} invoiced</small></dt><span class="leader"></span><dd class="pos">{{ money(balance.paid, 2) }}</dd></div>
@@ -90,7 +92,7 @@
     {{ day_strip(calc.result.lines, win, is_fixed) }}
     <div class="table-wrap">
       <table class="table">
-        <thead><tr><th scope="col">Start</th><th scope="col">Trip</th><th scope="col">Route</th><th scope="col" class="num">Passengers</th><th scope="col">Category</th><th scope="col">Rule applied</th><th scope="col" class="num">Amount</th></tr></thead>
+        <thead><tr><th scope="col">Start</th><th scope="col">Trip</th><th scope="col">Route</th><th scope="col" class="num">Passengers</th><th scope="col">Category</th><th scope="col">Rule applied</th><th scope="col" class="num">Amount</th>{% if can_fix %}<th scope="col" class="no-print"><span class="sr-only">Special case</span></th>{% endif %}</tr></thead>
         <tbody>
         {% for trip in calc.trips|sort(attribute='trip_time') %}
           {% set line = period.lines.get(trip.id) %}
@@ -103,6 +105,7 @@
             <td>{{ category_badge(line) }}{% if line and line.special %}<span class="sub special-case">Special case</span>{% endif %}</td>
             <td class="muted">{{ line.reason if line else '' }}</td>
             <td class="num strong amount">{{ money(line.amount, 2) if line else '—' }}</td>
+            {% if can_fix %}<td class="no-print statement-actions">{% if line and not paid.get(day) %}{{ special_case_control(trip, is_fixed, request.full_path) }}{% endif %}</td>{% endif %}
           </tr>
         {% endfor %}
         </tbody>

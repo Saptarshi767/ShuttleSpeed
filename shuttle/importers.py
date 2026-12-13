@@ -694,11 +694,13 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
             result.inserted += 1
         else:
             result.updated += 1
+        # an administrator's special case (Fixed above the seat limit) is never undone by an upload
+        special = bool(vehicle.fixed_above_limit) and vehicle.payment_status == billing.FIXED
         if item["capacity"]:
             vehicle.capacity = item["capacity"]
         if route:
             vehicle.route_name = route
-        if item["status"]:
+        if item["status"] and not special:
             vehicle.payment_status = item["status"]
         if item["fixed"] is not None:
             vehicle.fixed_amount = item["fixed"]
@@ -722,8 +724,11 @@ def import_vehicles(filename: str, data: bytes) -> ImportResult:
             vehicle.vendor_type = item["vtype"]
         elif not vehicle.vendor_type:
             vehicle.vendor_type = "INDIVIDUAL"
-        # "Above 27 all vehicles are capacity wise", whatever the file's status or remark says
-        if vehicle.payment_status == billing.FIXED and billing.is_large(vehicle.capacity, rules):
+        # "Above 27 all vehicles are capacity wise", whatever the file's status or remark says,
+        # unless an administrator made the vehicle a Fixed special case
+        if not special:
+            vehicle.fixed_above_limit = False
+        if vehicle.payment_status == billing.FIXED and billing.is_large(vehicle.capacity, rules) and not special:
             vehicle.payment_status = billing.CAPACITY
             result.note(f"{number}: {vehicle.capacity} seats, so paid capacity-wise (above "
                         f"{rules.large_vehicle_threshold} seats)" + (f"; \u201c{item['remark']}\u201d not applied"
