@@ -39,7 +39,15 @@ def history():
     q = clean_vehicle(request.args.get("q"))
     show = request.args.get("show", "active")
     vendor = (request.args.get("vendor") or "").strip()
+    # paid-on date range for a statement; both blank = every payment
+    date_from, date_to = to_date(request.args.get("from")), to_date(request.args.get("to"))
+    if date_from and date_to and date_from > date_to:
+        date_from, date_to = date_to, date_from
     query = Payment.query
+    if date_from:
+        query = query.filter(Payment.paid_on >= date_from)
+    if date_to:
+        query = query.filter(Payment.paid_on <= date_to)
     if q:
         query = query.filter(Payment.vehicle_number.contains(q))
     only = vendor_vehicles(vendor)
@@ -50,13 +58,14 @@ def history():
         query = query.filter(Payment.voided_at.is_(None))
     elif show == "void":
         query = query.filter(Payment.voided_at.isnot(None))
-    items = query.order_by(Payment.paid_on.desc(), Payment.id.desc()).limit(500).all()
+    # no row limit: a statement and its totals must cover every payment that matches the filters
+    items = query.order_by(Payment.paid_on.desc(), Payment.id.desc()).all()
     live = [p for p in items if not p.is_void]
     totals = {"net": round(sum(p.amount for p in live), 2), "gross": round(sum(p.gross for p in live), 2),
               "extras": round(sum(p.extra_amount or 0 for p in live), 2),
               "fines": round(sum(p.fine_amount or 0 for p in live), 2), "tds": round(sum(p.tds_amount or 0 for p in live), 2)}
     return render_template("payments/list.html", payments=items, q=q, show=show, total=totals["net"], totals=totals,
-                           vendor=vendor, vendors=vendor_names())
+                           vendor=vendor, vendors=vendor_names(), date_from=date_from, date_to=date_to)
 
 
 @bp.route("/payments/<int:payment_id>/email-preview")

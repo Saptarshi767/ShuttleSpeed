@@ -7,6 +7,8 @@
 {% block content %}
 <section class="panel" aria-label="Payments">
   <form class="filters" method="get">
+    <div class="field"><label for="from">Paid from</label><input class="input input-sm" type="date" id="from" name="from" value="{{ date_from.isoformat() if date_from }}"></div>
+    <div class="field"><label for="to">Paid to</label><input class="input input-sm" type="date" id="to" name="to" value="{{ date_to.isoformat() if date_to }}"></div>
     <div class="field grow"><label for="q">Vehicle</label><div class="with-icon">{{ icon("search", 16) }}<input class="input input-sm" id="q" name="q" value="{{ q }}" placeholder="WB19…" autocomplete="off"></div></div>
     {{ vendor_select(vendors, vendor) }}
     <div class="field"><label for="show">Show</label>
@@ -17,11 +19,11 @@
       </select></div>
     <div class="filter-actions">
       <button class="btn btn-secondary btn-sm" type="submit">Apply</button>
-      {% if q or vendor or show != 'active' %}<a class="btn btn-quiet btn-sm" href="{{ url_for('payments.history') }}">Clear</a>{% endif %}
+      {% if q or vendor or date_from or date_to or show != 'active' %}<a class="btn btn-quiet btn-sm" href="{{ url_for('payments.history') }}">Clear</a>{% endif %}
     </div>
   </form>
   {% if payments %}
-  <h2 class="print-only print-title">Payment statement{% if vendor %} · {{ vendor }}{% endif %}{% if q %} · {{ q }}{% endif %}</h2>
+  <h2 class="print-only print-title">Payment statement{% if vendor %} · {{ vendor }}{% endif %}{% if q %} · {{ q }}{% endif %}{% if date_from or date_to %} · paid {{ date_from.strftime('%d %b %Y') if date_from else 'from the start' }} to {{ date_to.strftime('%d %b %Y') if date_to else 'today' }}{% endif %}</h2>
   <div class="inline-stats"><span><b>{{ payments|length }}</b> shown</span><span>Gross <b>{{ money(totals.gross, 2) }}</b></span>{% if totals.extras %}<span>Extra amounts <b class="pos">{{ money(totals.extras, 2) }}</b></span>{% endif %}<span>Fines <b class="neg">{{ money(totals.fines, 2) }}</b></span><span>TDS <b>{{ money(totals.tds, 2) }}</b></span><span>Net paid <b class="pos">{{ money(total, 2) }}</b></span></div>
   <div class="table-scroll">
     <table class="table">
