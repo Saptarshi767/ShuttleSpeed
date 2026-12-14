@@ -638,6 +638,9 @@ a.tag-link:hover { text-decoration: underline; }
 .statement-actions { white-space: nowrap; text-align: right; }
 .th-sub { font-size: 11px; font-weight: 500; }
 .special-case-note { color: var(--brand); font-weight: 600; font-size: var(--text-sm); }
+.print-only { display: none; }
+.print-title { margin: 0; padding: var(--s3) var(--s5) 0; font-size: 16px; }
+@media print { .print-only { display: block; } }
 .ledger .pos { color: var(--brand); }
 .money-input .input + span { border-right: 1px solid var(--rule-strong); border-left: 0; border-radius: 0 var(--r) var(--r) 0; }
 .money-input .input:first-child { border-radius: var(--r) 0 0 var(--r); }

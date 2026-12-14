@@ -3,6 +3,7 @@
 {% block title %}Payments{% endblock %}
 {% block heading %}Payments{% endblock %}
 {% block lede %}Every payout recorded, with its invoice and whether it reached the vendor.{% endblock %}
+{% block actions %}<button class="btn btn-secondary" type="button" data-print>Print{% if vendor %} vendor statement{% endif %}</button>{% endblock %}
 {% block content %}
 <section class="panel" aria-label="Payments">
   <form class="filters" method="get">
@@ -20,10 +21,11 @@
     </div>
   </form>
   {% if payments %}
+  <h2 class="print-only print-title">Payment statement{% if vendor %} · {{ vendor }}{% endif %}{% if q %} · {{ q }}{% endif %}</h2>
   <div class="inline-stats"><span><b>{{ payments|length }}</b> shown</span><span>Gross <b>{{ money(totals.gross, 2) }}</b></span>{% if totals.extras %}<span>Extra amounts <b class="pos">{{ money(totals.extras, 2) }}</b></span>{% endif %}<span>Fines <b class="neg">{{ money(totals.fines, 2) }}</b></span><span>TDS <b>{{ money(totals.tds, 2) }}</b></span><span>Net paid <b class="pos">{{ money(total, 2) }}</b></span></div>
   <div class="table-scroll">
     <table class="table">
-      <thead><tr><th scope="col">Invoice</th><th scope="col">Paid on</th><th scope="col">Vehicle and vendor</th><th scope="col">Days</th><th scope="col" class="num">Net paid</th><th scope="col">Invoice email</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+      <thead><tr><th scope="col">Invoice</th><th scope="col">Paid on</th><th scope="col">Vehicle and vendor</th><th scope="col">Days</th><th scope="col" class="num">Gross</th><th scope="col" class="num">Extra</th><th scope="col" class="num">Fines</th><th scope="col" class="num">TDS</th><th scope="col" class="num">Net paid</th><th scope="col" class="no-print">Invoice email</th><th scope="col" class="no-print"><span class="sr-only">Actions</span></th></tr></thead>
       <tbody>
       {% for p in payments %}
         <tr class="{{ 'is-excluded' if p.is_void }}">
@@ -31,12 +33,27 @@
           <td class="nowrap">{{ p.paid_on.strftime('%d %b %Y') }}</td>
           <td><span class="plate">{{ p.vehicle_number }}</span><span class="sub">{{ p.vendor_name or 'No vendor name' }}</span></td>
           <td class="nowrap">{{ p.period_start.strftime('%d %b') }} – {{ p.period_end.strftime('%d %b') }}<span class="sub">{{ p.days|length }} day{{ 's' if p.days|length != 1 }}{% if p.extras %} + {{ p.extras|length }} extra{% endif %}</span></td>
-          <td class="num strong amount">{{ money(p.amount, 2) }}{% if p.deductions or p.extra_amount %}<span class="sub">of {{ money(p.gross, 2) }}{% if p.extra_amount %} · extra {{ money(p.extra_amount, 2) }}{% endif %}{% if p.fine_amount %} · fines {{ money(p.fine_amount, 2) }}{% endif %}{% if p.tds_amount %} · TDS {{ money(p.tds_amount, 2) }}{% endif %}</span>{% endif %}</td>
-          <td>{% if p.email_status == 'sent' %}<span class="tag tag-fixed">Emailed</span>{% elif p.email_status == 'failed' %}<span class="tag tag-danger">Failed</span>{% else %}<span class="tag tag-capacity">{{ p.email_label }}</span>{% endif %}</td>
-          <td><div class="actions"><a class="btn btn-quiet btn-sm" href="{{ url_for('payments.invoice', payment_id=p.id) }}" target="_blank" rel="noopener" aria-label="Invoice PDF {{ p.invoice_no }}">PDF</a><a class="btn btn-quiet btn-sm" href="{{ url_for('payments.detail', payment_id=p.id) }}">Open</a></div></td>
+          <td class="num">{{ money(p.gross, 2) }}</td>
+          <td class="num">{% if p.extra_amount %}{{ money(p.extra_amount, 2) }}{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="num">{% if p.fine_amount %}{{ money(p.fine_amount, 2) }}{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="num">{% if p.tds_amount %}{{ money(p.tds_amount, 2) }}<span class="sub">{{ '%g'|format(p.tds_rate) }}%</span>{% else %}<span class="dash">—</span>{% endif %}</td>
+          <td class="num strong amount">{{ money(p.amount, 2) }}</td>
+          <td class="no-print">{% if p.email_status == 'sent' %}<span class="tag tag-fixed">Emailed</span>{% elif p.email_status == 'failed' %}<span class="tag tag-danger">Failed</span>{% else %}<span class="tag tag-capacity">{{ p.email_label }}</span>{% endif %}</td>
+          <td class="no-print"><div class="actions"><a class="btn btn-quiet btn-sm" href="{{ url_for('payments.invoice', payment_id=p.id) }}" target="_blank" rel="noopener" aria-label="Invoice PDF {{ p.invoice_no }}">PDF</a><a class="btn btn-quiet btn-sm" href="{{ url_for('payments.detail', payment_id=p.id) }}">Open</a></div></td>
         </tr>
       {% endfor %}
       </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row" colspan="4">Total{% if show != 'void' %} (voided payments left out){% endif %}</th>
+          <td class="num">{{ money(totals.gross, 2) }}</td>
+          <td class="num">{{ money(totals.extras, 2) }}</td>
+          <td class="num">{{ money(totals.fines, 2) }}</td>
+          <td class="num strong">{{ money(totals.tds, 2) }}</td>
+          <td class="num strong">{{ money(totals.net, 2) }}</td>
+          <td class="no-print" colspan="2"></td>
+        </tr>
+      </tfoot>
     </table>
   </div>
   {% else %}
