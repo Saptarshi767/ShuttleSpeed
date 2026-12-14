@@ -87,6 +87,8 @@ def new():
     if not number:
         abort(404)
     start, end = resolve_range(request.values)
+    # ?only=extras: pay just the pending extra amounts, any time, and leave the days for later
+    extras_only = request.values.get("only") == "extras"
     if request.method == "POST":
         paid_on = to_date(request.form.get("paid_on")) or local_today()
         reference = (request.form.get("reference") or "").strip()[:80]
@@ -98,7 +100,7 @@ def new():
         if not errors:
             try:
                 payment = pay.record_payment(number, start, end, paid_on, reference, note, current_user.id,
-                                             fine_ids=fine_ids)
+                                             fine_ids=fine_ids, extras_only=extras_only)
             except pay.PaymentError as exc:
                 db.session.rollback()
                 flash(str(exc), "error")
@@ -124,6 +126,10 @@ def new():
     period, summary, vehicle, lines = pay.unpaid_lines(number, start, end)
     if summary is None and vehicle is None:
         abort(404)
+    days_pending = len(lines)
+    days_total = round(sum(c.total for c in lines), 2)
+    if extras_only:
+        lines = []
     fines = pay.outstanding_fines(number)
     extras = pay.waiting_extras(number)
     settlement = pay.settle(sum(c.total for c in lines), fines, vehicle.vendor_type if vehicle else None, extras)
@@ -134,7 +140,8 @@ def new():
     return render_template("payments/new.html", number=number, period=period, vehicle=vehicle, lines=lines,
                            total=settlement.gross, s=settlement, mail=pay.mail_status(),
                            today=local_today(), no_count=no_count,
-                           no_count_days=sorted({t.trip_date for t in no_count}))
+                           no_count_days=sorted({t.trip_date for t in no_count}),
+                           extras_only=extras_only, days_pending=days_pending, days_total=days_total)
 
 
 @bp.route("/payments/<int:payment_id>")

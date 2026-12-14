@@ -4,14 +4,27 @@
 {% set has_email = vehicle and vehicle.vendor_email %}
 {% block title %}Pay {{ number }}{% endblock %}
 {% block heading %}Pay <span class="plate">{{ number }}</span>{% endblock %}
-{% block lede %}Pending days between {{ period.start.strftime('%d %b') }} and {{ period.end.strftime('%d %b %Y') }}. Days already paid are left out.{% endblock %}
+{% block lede %}{% if extras_only %}Only the pending extra amounts. The days stay pending for a later payment.{% else %}Pending days between {{ period.start.strftime('%d %b') }} and {{ period.end.strftime('%d %b %Y') }}, plus every pending extra amount, whatever its date. Days already paid are left out.{% endif %}{% endblock %}
 {% block actions %}<a class="btn btn-quiet" href="{{ url_for('main.vehicle_statement', number=number, **range_args) }}">Back to statement</a>{% endblock %}
 {% block content %}
 {% if not lines and not s.extras %}
 <section class="panel">
+  {% if extras_only %}
+  {{ empty_state("No pending extra amounts", number ~ " has no extra amounts waiting to be paid.", url_for('payments.new', vehicle=number, **range_args) if days_pending else url_for('extras.extras', q=number, show='all'), "Pay the pending days" if days_pending else "See its extra amounts") }}
+  {% else %}
   {{ empty_state("Nothing pending", "Every priced day for " ~ number ~ " in these dates is already paid, or has no payable trips.", url_for('payments.history', q=number), "See payments for " ~ number) }}
+  {% endif %}
 </section>
 {% else %}
+{# choose what this payment covers: the pending days with every pending extra amount, or the extra amounts alone #}
+{% if s.extras and (days_pending or extras_only) %}
+<nav class="pay-mode" aria-label="What to pay">
+  <a class="pay-mode-opt" href="{{ url_for('payments.new', vehicle=number, **range_args) }}" {% if not extras_only %}aria-current="true"{% endif %}>
+    <b>Days + extra amounts</b><span>{{ days_pending }} day{{ 's' if days_pending != 1 }} {{ money(days_total, 2) }} + {{ money(s.extra_total, 2) }}</span></a>
+  <a class="pay-mode-opt" href="{{ url_for('payments.new', vehicle=number, only='extras', **range_args) }}" {% if extras_only %}aria-current="true"{% endif %}>
+    <b>Extra amounts only</b><span>{{ s.extras|length }} pending · {{ money(s.extra_total, 2) }}</span></a>
+</nav>
+{% endif %}
 {% if no_count %}
 <div class="msg msg-warning pay-warning" role="alert">
   <b>Check</b>
@@ -23,7 +36,7 @@
 {% endif %}
 <div class="split split-wide-left">
   <section class="panel" aria-labelledby="days-h">
-    <div class="panel-head"><h2 id="days-h">What this payment covers</h2><span class="note">{{ lines|length }} day{{ 's' if lines|length != 1 }}{% if s.extras %}, {{ s.extras|length }} extra amount{{ 's' if s.extras|length != 1 }}{% endif %}</span></div>
+    <div class="panel-head"><h2 id="days-h">What this payment covers</h2><span class="note">{% if lines %}{{ lines|length }} day{{ 's' if lines|length != 1 }}{% if s.extras %}, {% endif %}{% endif %}{% if s.extras %}{{ s.extras|length }} extra amount{{ 's' if s.extras|length != 1 }}{% endif %}</span></div>
     <div class="table-wrap">
       <table class="table">
         <thead><tr><th scope="col">Day</th><th scope="col">Settled as</th><th scope="col" class="num">Trips</th><th scope="col" class="num">Passengers</th><th scope="col" class="num">Fixed</th><th scope="col" class="num">Capacity-wise</th><th scope="col" class="num">Amount</th></tr></thead>
@@ -59,11 +72,12 @@
     <input type="hidden" name="vehicle" value="{{ number }}">
     <input type="hidden" name="from" value="{{ period.start.isoformat() }}">
     <input type="hidden" name="to" value="{{ period.end.isoformat() }}">
+    {% if extras_only %}<input type="hidden" name="only" value="extras">{% endif %}
     <div class="panel-body">
       <div class="pay-amount"><span class="label">Net payable</span><span class="figure" data-out="net">{{ money(s.net, 2) }}</span></div>
       <dl class="ledger pay-breakdown">
         {% if s.extras %}
-        <div><dt>Days<small>{{ lines|length }} day{{ 's' if lines|length != 1 }}</small></dt><span class="leader"></span><dd>{{ money(s.days_total, 2) }}</dd></div>
+        <div><dt>Days<small>{% if extras_only %}not in this payment{% else %}{{ lines|length }} day{{ 's' if lines|length != 1 }}{% endif %}</small></dt><span class="leader"></span><dd>{{ money(s.days_total, 2) }}</dd></div>
         <div><dt>Extra amounts<small><a href="{{ url_for('extras.extras', q=number) }}">{{ s.extras|length }} added</a></small></dt><span class="leader"></span><dd class="pos">+ {{ money(s.extra_total, 2) }}</dd></div>
         {% endif %}
         <div><dt>Gross billing</dt><span class="leader"></span><dd>{{ money(s.gross, 2) }}</dd></div>
@@ -99,7 +113,7 @@
       </div>
     </div>
     <div class="panel-foot">
-      <span class="start muted">These days are locked once paid.</span>
+      <span class="start muted">{% if lines %}These days are locked once paid.{% else %}Only the extra amounts are paid{% if days_pending %}; the {{ days_pending }} pending day{{ 's stay' if days_pending != 1 else ' stays' }} pending{% endif %}.{% endif %}</span>
       <button class="btn btn-primary" type="submit">Mark {{ money(s.net, 2) }} as paid</button>
     </div>
   </form>

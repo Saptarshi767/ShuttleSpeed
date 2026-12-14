@@ -43,6 +43,7 @@
             </td>
             <td><div class="actions">
               {% if x.status == 'waiting' %}
+              {% if current_user.can('make_payments') %}<a class="btn btn-primary btn-sm" href="{{ url_for('payments.new', vehicle=x.vehicle_number, only='extras') }}" aria-label="Pay the pending extra amounts of {{ x.vehicle_number }} now">Pay now</a>{% endif %}
               {% if current_user.can('cancel_extras') %}
               <details class="pop">
                 <summary class="btn btn-secondary btn-sm">Cancel</summary>

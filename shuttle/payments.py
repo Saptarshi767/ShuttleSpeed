@@ -168,18 +168,25 @@ def settle(billing_total: float, fines: list[Fine], vendor_type: str | None,
 
 
 def record_payment(number: str, start: date, end: date, paid_on: date, reference: str | None,
-                   note: str | None, user_id: int | None, fine_ids: list[int] | None = None) -> Payment:
-    """Pay the pending days of `number` and its waiting extra amounts in these dates. `fine_ids`
-    are the outstanding fines to deduct (None deducts all of them)."""
+                   note: str | None, user_id: int | None, fine_ids: list[int] | None = None,
+                   extras_only: bool = False) -> Payment:
+    """Pay the pending days of `number` between start and end, plus ALL its pending extra amounts
+    (whatever their date). `extras_only` pays just the extra amounts and leaves the days pending,
+    e.g. when the days are already paid or will be paid later. `fine_ids` are the outstanding fines
+    to deduct (None deducts all of them)."""
     _, _, vehicle, lines = unpaid_lines(number, start, end)
+    if extras_only:
+        lines = []
     extras = waiting_extras(number)
+    if extras_only and not extras:
+        raise PaymentError(f"{number} has no pending extra amounts to pay.")
     if not lines and not extras:
         raise PaymentError(f"Nothing left to pay for {number} between {start:%d %b} and {end:%d %b %Y}.")
     fines = outstanding_fines(number)
     if fine_ids is not None:
         fines = [f for f in fines if f.id in set(fine_ids)]
-    # the period is the days paid; a payment of extra amounts only covers the dates it was made for
-    covered = [c.day for c in lines] or [start, end]
+    # the payment covers the days it pays; a payment of extra amounts alone covers their own dates
+    covered = [c.day for c in lines] or [e.extra_date for e in extras]
     payment = Payment(
         vehicle_number=number,
         vendor_name=vehicle.fleet_partner if vehicle else None,

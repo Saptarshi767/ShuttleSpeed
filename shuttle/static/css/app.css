@@ -639,6 +639,14 @@ a.tag-link:hover { text-decoration: underline; }
 .th-sub { font-size: 11px; font-weight: 500; }
 .special-case-note { color: var(--brand); font-weight: 600; font-size: var(--text-sm); }
 .print-only { display: none; }
+/* Pay page: days + extra amounts, or the extra amounts alone */
+.pay-mode { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); margin-bottom: var(--s4); max-width: 640px; }
+.pay-mode-opt { display: grid; gap: 2px; padding: var(--s3) var(--s4); border: 1px solid var(--rule-strong); border-radius: var(--r);
+  background: var(--sheet); color: var(--ink-2); text-decoration: none; font-size: var(--text-sm); }
+.pay-mode-opt b { color: var(--ink); font-size: 14px; }
+.pay-mode-opt:hover { border-color: var(--ink-2); }
+.pay-mode-opt[aria-current="true"] { border: 2px solid var(--brand); background: var(--brand-tint); padding: calc(var(--s3) - 1px) calc(var(--s4) - 1px); }
+@media (max-width: 720px) { .pay-mode { grid-template-columns: minmax(0, 1fr); } }
 /* session timeout warning (base.html, app.js) */
 .idle-warn { position: fixed; right: var(--s5); bottom: var(--s5); z-index: 60; width: min(360px, calc(100vw - 32px));
   display: grid; gap: var(--s2); justify-items: start; padding: var(--s4); background: var(--sheet);
