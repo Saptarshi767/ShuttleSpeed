@@ -781,6 +781,8 @@ def template_workbook(kind: str) -> io.BytesIO:
         cell.fill = PatternFill("solid", fgColor="1E3A8A")
     for i, name in enumerate(header, start=1):
         ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = max(14, len(name) + 4)
+    from .watermark import mark_workbook
+    mark_workbook(wb)
     out = io.BytesIO()
     wb.save(out)
     out.seek(0)

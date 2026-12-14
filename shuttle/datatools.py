@@ -105,6 +105,8 @@ def backup_workbook() -> io.BytesIO:
         ws.freeze_panes = "A2"
         for i, name in enumerate(cols, start=1):
             ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = max(10, min(28, len(name) + 4))
+    from .watermark import mark_workbook
+    mark_workbook(wb)
     out = io.BytesIO()
     wb.save(out)
     out.seek(0)

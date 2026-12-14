@@ -753,5 +753,18 @@ a.tag-link:hover { text-decoration: underline; }
   .panel { border-color: #bbb; break-inside: avoid; }
   .table th { position: static; }
   .table-scroll { max-height: none; overflow: visible; }
+  /* every column must fit an A4 portrait page (the screen layout forces a 760px minimum width) */
+  .table-scroll > .table, .day .table { min-width: 0 !important; width: 100%; }
+  .table th, .table td { padding: 6px 7px; font-size: 10.5px; }
+  .table .code, .table .plate { overflow-wrap: anywhere; }
   .day { break-inside: avoid; }
+  /* "ShuttleSpeed Confidential" across every printed page (a fixed element repeats on each page) */
+  body::before {
+    content: "ShuttleSpeed Confidential";
+    position: fixed; top: 50%; left: 50%; z-index: 9999; pointer-events: none;
+    transform: translate(-50%, -50%) rotate(-35deg); white-space: nowrap;
+    font-size: 54px; font-weight: 800; letter-spacing: .03em;   /* fits an A4 portrait page when rotated */
+    color: rgba(19, 40, 90, .10);
+    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+  }
 }

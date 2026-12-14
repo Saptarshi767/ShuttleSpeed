@@ -241,8 +241,22 @@ def _inr(value: float, rupee: str) -> str:
 def invoice_pdf(payment: Payment) -> bytes:
     from fpdf import FPDF
 
+    from .watermark import TEXT as WATERMARK
+
     company = get_settings().get("company_name") or "ShuttleSpeed"
-    pdf = FPDF(format="A4", unit="mm")
+    mark = {"face": "helvetica"}   # set below, once the font is known
+
+    class _MarkedPDF(FPDF):
+        def header(self):
+            """'ShuttleSpeed Confidential' across the middle of every page, drawn first so the invoice sits on top."""
+            with self.local_context():
+                self.set_font(mark["face"], "B", 46)
+                self.set_text_color(226, 230, 240)
+                width = self.get_string_width(WATERMARK)
+                with self.rotation(38, x=self.w / 2, y=self.h / 2):
+                    self.text(self.w / 2 - width / 2, self.h / 2, WATERMARK)
+
+    pdf = _MarkedPDF(format="A4", unit="mm")
     pdf.set_auto_page_break(True, margin=18)
     pdf.set_margins(16, 16, 16)
     # Segoe UI on Windows, otherwise the bundled DejaVu Sans (both have the rupee sign)
@@ -259,6 +273,7 @@ def invoice_pdf(payment: Payment) -> bytes:
         face, rupee = "helvetica", "Rs. "
     # ShuttleSpeed logo colours: navy ink, red accent
     ink, muted, navy, red = (18, 26, 46), (92, 100, 119), (19, 40, 90), (215, 38, 28)
+    mark["face"] = face
     pdf.add_page()
 
     # header: the logo (name + tagline) on the left, "Invoice" and its number on the right

@@ -501,6 +501,8 @@ def export_workbook(period: Period) -> io.BytesIO:
     for c in rules["A"]:
         c.font = BOLD
 
+    from .watermark import mark_workbook
+    mark_workbook(wb)
     out = io.BytesIO()
     wb.save(out)
     out.seek(0)
