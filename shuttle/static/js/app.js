@@ -293,4 +293,54 @@
   }
   statusRadios.forEach(function (r) { r.addEventListener("change", syncStatus); });
   if (statusRadios.length) syncStatus();
+
+  // ---- session timeout: warn before the sign-out, then go to the sign-in page ----
+  // The server signs an idle session out (session_timeout.py); this only warns and moves the page on,
+  // so a page left open does not stay on screen. /session/status does not count as activity.
+  var idle = document.querySelector("[data-session-timeout]");
+  if (idle && window.fetch) {
+    var idleTimeout = Number(idle.getAttribute("data-session-timeout")) * 1000;
+    var warnBefore = Math.min(120000, Math.floor(idleTimeout / 3));
+    var idleLeft = idle.querySelector("[data-idle-left]");
+    var stayBtn = idle.querySelector("[data-idle-stay]");
+    var idleTimer = null, idleTicker = null;
+    var here = function () { return "?page=" + encodeURIComponent(location.pathname + location.search); };
+    var clearIdle = function () { clearTimeout(idleTimer); clearInterval(idleTicker); };
+    var clock = function (ms) {
+      var s = Math.max(0, Math.ceil(ms / 1000));
+      return Math.floor(s / 60) + ":" + (s % 60 < 10 ? "0" : "") + (s % 60);
+    };
+    var quiet = function (ms) {   // nothing to show until the warning is due
+      clearIdle();
+      idle.hidden = true;
+      idleTimer = setTimeout(checkIdle, Math.max(1000, ms - warnBefore));
+    };
+    var warn = function (ms) {
+      clearIdle();
+      var endsAt = Date.now() + ms;
+      var paint = function () { idleLeft.textContent = clock(endsAt - Date.now()); };
+      paint();
+      idleTicker = setInterval(paint, 1000);
+      if (idle.hidden) { idle.hidden = false; stayBtn.focus(); }
+      idleTimer = setTimeout(checkIdle, ms + 1500);
+    };
+    var answer = function (d) {
+      if (!d || d.expired) { location.assign(d && d.login ? d.login : location.href); return; }
+      var ms = d.remaining * 1000;
+      if (ms > warnBefore) { quiet(ms); } else { warn(ms); }
+    };
+    var retry = function () { clearIdle(); idleTimer = setTimeout(checkIdle, 30000); };
+    var checkIdle = function () {
+      fetch(idle.getAttribute("data-status-url") + here(),
+            { credentials: "same-origin", headers: { Accept: "application/json" } })
+        .then(function (r) { return r.json(); }).then(answer).catch(retry);
+    };
+    stayBtn.addEventListener("click", function () {
+      fetch(idle.getAttribute("data-keep-url") + here(), {
+        method: "POST", credentials: "same-origin",
+        headers: { Accept: "application/json", "X-CSRF-Token": idle.getAttribute("data-csrf") }
+      }).then(function (r) { return r.json(); }).then(answer).catch(checkIdle);
+    });
+    quiet(idleTimeout);
+  }
 })();

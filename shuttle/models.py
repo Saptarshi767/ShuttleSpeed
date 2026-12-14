@@ -575,6 +575,8 @@ DEFAULT_SETTINGS = {
     "billing_email": "",
     # From address of vendor emails (invoices, fine notices); blank = the mail settings' sender
     "invoice_sender": "",
+    # sign a user out after this many minutes without activity (session_timeout.py)
+    "session_timeout_minutes": "30",
 }
 
 DEFAULT_FINE_REASONS = [

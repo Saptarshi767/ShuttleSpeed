@@ -88,6 +88,12 @@ def _validate_settings(form) -> tuple[dict, list[str]]:
         errors.append("Enter a valid address to send invoices from, e.g. noreply.payments@shuttlespeed.in, or leave it empty.")
     else:
         values["invoice_sender"] = sender
+    from ..session_timeout import MAX_MINUTES, MIN_MINUTES
+    minutes = to_int(form.get("session_timeout_minutes"))
+    if minutes is None or not MIN_MINUTES <= minutes <= MAX_MINUTES:
+        errors.append(f"Sign out after must be between {MIN_MINUTES} and {MAX_MINUTES} minutes without activity.")
+    else:
+        values["session_timeout_minutes"] = str(minutes)
     if not errors and float(values["fixed_amount_min"]) > float(values["fixed_amount_max"]):
         errors.append("Usual fixed minimum cannot be above the maximum.")
     if not errors and values["morning_cutoff"] >= values["evening_cutoff"]:

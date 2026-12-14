@@ -103,7 +103,7 @@ ADMIN_ONLY = {"admin.users", "admin.user_new", "admin.user_edit", "admin.roles",
 SENSITIVE = {"admin.data_tools", "admin.data_backup", "admin.data_delete"}
 # open to every signed-in user (or to everyone)
 OPEN = {"static", "healthz", "auth.setup", "auth.login", "auth.code_login", "auth.forgot", "auth.reset",
-        "auth.change_password", "auth.logout", "auth.account"}
+        "auth.change_password", "auth.logout", "auth.account", "session_status", "session_keep_alive"}
 
 # where to land after signing in, first allowed wins
 HOME_ORDER = [("view_dashboard", "main.dashboard"), ("view_report", "main.payment_report"),

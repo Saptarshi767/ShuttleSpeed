@@ -152,8 +152,9 @@ def create_app(config: dict | None = None) -> Flask:
     login_manager.init_app(app)
 
     # host routing runs before CSRF and sign-in checks, so wrong-host requests move first
-    from . import hosts, notifications, rbac, security
+    from . import hosts, notifications, rbac, security, session_timeout
     hosts.init_app(app, hosts.from_env())
+    session_timeout.init_app(app)   # an idle session is signed out before any other check
     security.init_app(app)
     rbac.init_app(app)
     notifications.init_app(app)

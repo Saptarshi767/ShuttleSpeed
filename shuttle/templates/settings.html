@@ -55,6 +55,12 @@
         <div class="field"><label for="invoice_sender">Send invoices from</label><input class="input" id="invoice_sender" name="invoice_sender" type="email" value="{{ s.invoice_sender }}" placeholder="noreply.payments@shuttlespeed.in" autocomplete="off" aria-describedby="is-hint">
           <div class="hint" id="is-hint">Invoices and fine notices go out from this address{% if mail.ready %}; blank uses {{ mail.sender }}{% endif %}. Your mail service must accept it as a sender (in Brevo: Senders, with the domain authenticated). Send a test from the Email box after saving.</div></div>
       </fieldset>
+
+      <fieldset class="fields fieldset-gap" id="signin">
+        <legend class="section-title">Sign-in</legend>
+        <div class="field"><label for="session_timeout_minutes">Sign out after</label><div class="money-input"><input class="input" id="session_timeout_minutes" name="session_timeout_minutes" type="number" min="5" max="480" inputmode="numeric" value="{{ s.session_timeout_minutes }}" aria-describedby="st-hint"><span>minutes</span></div>
+          <div class="hint" id="st-hint">Without activity, for every user. A warning with "Stay signed in" shows 2 minutes before. 5 to 480 minutes.</div></div>
+      </fieldset>
     </div>
     <div class="panel-foot"><span class="start muted">Applies to every report straight away.</span><button class="btn btn-primary" type="submit">Save rules</button></div>
   </form>

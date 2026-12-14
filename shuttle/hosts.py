@@ -25,7 +25,8 @@ import os
 from flask import Flask, redirect, request
 
 DEFAULT_SPLIT = "auth=auth,admin=admin,*=app"
-ANY_HOST_ENDPOINTS = {"static", "healthz"}
+# the session-timeout checks are called by the page's own script, so they answer on the page's host
+ANY_HOST_ENDPOINTS = {"static", "healthz", "session_status", "session_keep_alive"}
 # Cookie names used when the cookies are shared across the parent domain (see module docstring).
 SESSION_COOKIE_NAME = "shuttle_accounts"
 REMEMBER_COOKIE_NAME = "shuttle_accounts_remember"

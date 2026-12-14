@@ -101,6 +101,16 @@
     </main>
   </div>
 </div>
+{# session timeout (session_timeout.py): app.js shows this before the sign-out #}
+{% if current_user.is_authenticated %}
+<div class="idle-warn no-print" role="alertdialog" aria-labelledby="idle-h" aria-describedby="idle-p" hidden
+     data-session-timeout="{{ session_timeout_minutes() * 60 }}" data-status-url="{{ url_for('session_status') }}"
+     data-keep-url="{{ url_for('session_keep_alive') }}" data-csrf="{{ csrf_token() }}">
+  <h2 id="idle-h">Still there?</h2>
+  <p id="idle-p">You'll be signed out in <b data-idle-left>2:00</b> because there has been no activity.</p>
+  <button class="btn btn-primary btn-sm" type="button" data-idle-stay>Stay signed in</button>
+</div>
+{% endif %}
 {% endblock %}
 <script src="{{ url_for('static', filename='js/app.js') }}"></script>
 </body>

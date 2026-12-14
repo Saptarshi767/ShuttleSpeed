@@ -639,6 +639,14 @@ a.tag-link:hover { text-decoration: underline; }
 .th-sub { font-size: 11px; font-weight: 500; }
 .special-case-note { color: var(--brand); font-weight: 600; font-size: var(--text-sm); }
 .print-only { display: none; }
+/* session timeout warning (base.html, app.js) */
+.idle-warn { position: fixed; right: var(--s5); bottom: var(--s5); z-index: 60; width: min(360px, calc(100vw - 32px));
+  display: grid; gap: var(--s2); justify-items: start; padding: var(--s4); background: var(--sheet);
+  border: 1px solid var(--rule-strong); border-left: 4px solid var(--brand); border-radius: var(--r); box-shadow: var(--overlay); }
+.idle-warn[hidden] { display: none; }
+.idle-warn h2 { margin: 0; font-size: 15px; }
+.idle-warn p { margin: 0; font-size: var(--text-sm); color: var(--ink-2); }
+.idle-warn b { font-variant-numeric: tabular-nums; color: var(--ink); }
 .print-title { margin: 0; padding: var(--s3) var(--s5) 0; font-size: 16px; }
 @media print { .print-only { display: block; } }
 .ledger .pos { color: var(--brand); }

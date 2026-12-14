@@ -102,16 +102,19 @@ def login():
             flash("This account is disabled. Contact your administrator.", "error")
         else:
             login_throttle.reset(throttle_key)
-            return _start_session(user, bool(request.form.get("remember")))
+            return _start_session(user)
     return render_template("auth/login.html", identifier=identifier)
 
 
-def _start_session(user: User, remember: bool):
+def _start_session(user: User):
     """Sign `user` in and return the redirect to where they were going."""
+    from ..session_timeout import mark_active
     session.pop("_csrf", None)
-    # Without "keep me signed in" the session cookie ends when the browser closes.
-    session.permanent = remember
-    login_user(user, remember=remember)
+    # The session cookie ends when the browser closes, and after the session timeout without activity.
+    # No remember-me cookie: it would sign the user back in after the timeout.
+    session.permanent = False
+    login_user(user, remember=False)
+    mark_active()
     user.last_login_at = utcnow()
     db.session.commit()
     if user.must_change_password:
@@ -171,7 +174,7 @@ def code_login():
             user = _user_by_email(email)
             if user is not None and otp.verify(user, "login", request.form.get("code")):
                 login_throttle.reset(throttle_key)
-                return _start_session(user, bool(request.form.get("remember")))
+                return _start_session(user)
             login_throttle.fail(throttle_key)
             flash("That code is wrong or has expired. Check the latest email, or ask for a new code.", "error")
             return render_template("auth/code.html", email=email, step="verify")

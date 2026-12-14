@@ -14,9 +14,6 @@
     <input class="input code-input" id="code" name="code" inputmode="numeric" pattern="[0-9]*" maxlength="7"
            autocomplete="one-time-code" placeholder="123456" required autofocus>
   </div>
-  <div class="signin-row">
-    <label class="check"><input type="checkbox" name="remember" value="1"> Keep me signed in for 14 days</label>
-  </div>
   <button class="btn btn-primary btn-block" type="submit">Sign in</button>
 </form>
 <form method="post" action="{{ url_for('auth.code_login', next=next_url) }}" class="signin-links">
