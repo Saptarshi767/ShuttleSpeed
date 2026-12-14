@@ -1,13 +1,26 @@
-"""The 'ShuttleSpeed Confidential' mark on everything that is printed or downloaded.
+"""Watermarks on what is printed or downloaded.
 
-* Browser printouts: a large diagonal text on every page (app.css, @media print on body::before).
-* Invoice PDF: the same diagonal text behind the content of every page (payments.invoice_pdf).
-* Excel files: the text in the printed header and footer of every sheet, plus the file properties
-  (mark_workbook). Excel has no watermark of its own; this is what it prints on every page.
+* Invoice PDF: a large diagonal "PAID" behind the content of every page ("VOID" once the payment
+  is voided, so a voided invoice never reads as paid). payments.invoice_pdf, invoice_stamp().
+* Everything else carries "ShuttleSpeed Confidential":
+  - browser printouts: a large diagonal text on every page (app.css, @media print on body::before);
+  - Excel files: the text in the printed header and footer of every sheet, plus the file properties
+    (mark_workbook). Excel has no watermark of its own; this is what it prints on every page.
 """
 from __future__ import annotations
 
 TEXT = "ShuttleSpeed Confidential"
+PAID, VOID = "PAID", "VOID"
+# light tints, so the invoice stays easy to read through the stamp
+PAID_COLOUR = (205, 232, 214)   # soft green
+VOID_COLOUR = (245, 208, 205)   # soft red
+
+
+def invoice_stamp(payment) -> tuple[str, tuple[int, int, int]]:
+    """The stamp for an invoice PDF: PAID, or VOID when the payment was voided."""
+    if getattr(payment, "is_void", False):
+        return VOID, VOID_COLOUR
+    return PAID, PAID_COLOUR
 
 # &K = font colour, &B = bold; shown at the top centre of every printed page
 _HEADER = '&"Arial,Bold"&16&K9AA3B5' + TEXT

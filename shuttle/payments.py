@@ -241,20 +241,23 @@ def _inr(value: float, rupee: str) -> str:
 def invoice_pdf(payment: Payment) -> bytes:
     from fpdf import FPDF
 
-    from .watermark import TEXT as WATERMARK
+    from .watermark import invoice_stamp
 
     company = get_settings().get("company_name") or "ShuttleSpeed"
+    # "PAID" across every page of the invoice ("VOID" once the payment is voided); other prints and
+    # downloads carry "ShuttleSpeed Confidential" instead (watermark.py)
+    stamp_text, stamp_colour = invoice_stamp(payment)
     mark = {"face": "helvetica"}   # set below, once the font is known
 
     class _MarkedPDF(FPDF):
         def header(self):
-            """'ShuttleSpeed Confidential' across the middle of every page, drawn first so the invoice sits on top."""
+            """The stamp across the middle of every page, drawn first so the invoice sits on top."""
             with self.local_context():
-                self.set_font(mark["face"], "B", 46)
-                self.set_text_color(226, 230, 240)
-                width = self.get_string_width(WATERMARK)
+                self.set_font(mark["face"], "B", 120)
+                self.set_text_color(*stamp_colour)
+                width = self.get_string_width(stamp_text)
                 with self.rotation(38, x=self.w / 2, y=self.h / 2):
-                    self.text(self.w / 2 - width / 2, self.h / 2, WATERMARK)
+                    self.text(self.w / 2 - width / 2, self.h / 2 + 15, stamp_text)
 
     pdf = _MarkedPDF(format="A4", unit="mm")
     pdf.set_auto_page_break(True, margin=18)
