@@ -251,13 +251,21 @@ def invoice_pdf(payment: Payment) -> bytes:
 
     class _MarkedPDF(FPDF):
         def header(self):
-            """The stamp across the middle of every page, drawn first so the invoice sits on top."""
+            """The stamp across the middle of every page, in a rounded box like a rubber stamp, drawn
+            first so the invoice sits on top."""
             with self.local_context():
                 self.set_font(mark["face"], "B", 120)
                 self.set_text_color(*stamp_colour)
+                self.set_draw_color(*stamp_colour)
+                self.set_line_width(2.4)
                 width = self.get_string_width(stamp_text)
+                cap = 120 / 72 * 25.4 * 0.72   # height of the 120 pt capitals, in mm
+                x0, base = self.w / 2 - width / 2, self.h / 2 + cap / 2   # letters centred on the page
+                pad_x, pad_y = 9, 8
                 with self.rotation(38, x=self.w / 2, y=self.h / 2):
-                    self.text(self.w / 2 - width / 2, self.h / 2 + 15, stamp_text)
+                    self.text(x0, base, stamp_text)
+                    self.rect(x0 - pad_x, base - cap - pad_y, width + 2 * pad_x, cap + 2 * pad_y,
+                              style="D", round_corners=True, corner_radius=7)
 
     pdf = _MarkedPDF(format="A4", unit="mm")
     pdf.set_auto_page_break(True, margin=18)
