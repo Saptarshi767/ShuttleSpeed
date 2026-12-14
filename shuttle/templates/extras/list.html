@@ -3,7 +3,7 @@
 {% set f = form or {} %}
 {% block title %}Extra amounts{% endblock %}
 {% block heading %}Extra amounts{% endblock %}
-{% block lede %}An extra amount is added to the vehicle's total for its date, paid with that date's payment, and listed on the invoice and billing email.{% endblock %}
+{% block lede %}An extra amount is added to the vehicle's total straight away and goes into its next payment, whatever its date. It is listed on the invoice and billing email.{% endblock %}
 {% block content %}
 <div class="split split-wide-left fines-layout">
   <section class="panel" aria-label="Extra amounts">
@@ -12,7 +12,7 @@
       {{ vendor_select(vendors, vendor, id="extra-vendor") }}
       <div class="field"><label for="show">Show</label>
         <select class="input input-sm" id="show" name="show">
-          <option value="waiting" {{ 'selected' if show == 'waiting' }}>Waiting to be paid</option>
+          <option value="waiting" {{ 'selected' if show == 'waiting' }}>Pending (not paid yet)</option>
           <option value="paid" {{ 'selected' if show == 'paid' }}>Paid</option>
           <option value="cancelled" {{ 'selected' if show == 'cancelled' }}>Cancelled</option>
           <option value="all" {{ 'selected' if show == 'all' }}>Everything</option>
@@ -22,7 +22,7 @@
         {% if q or vendor or show != 'waiting' %}<a class="btn btn-quiet btn-sm" href="{{ url_for('extras.extras') }}">Clear</a>{% endif %}
       </div>
     </form>
-    <div class="inline-stats"><span><b>{{ waiting_count }}</b> extra amount{{ 's' if waiting_count != 1 }} waiting to be paid</span><span>Total <b class="pos">{{ money(waiting_total, 2) }}</b></span></div>
+    <div class="inline-stats"><span><b>{{ waiting_count }}</b> extra amount{{ 's' if waiting_count != 1 }} pending, in the vehicles' totals for their next payment</span><span>Total <b class="pos">{{ money(waiting_total, 2) }}</b></span></div>
     {% if extras %}
     <div class="table-scroll">
       <table class="table">
@@ -31,13 +31,15 @@
         {% for x in extras %}
           <tr class="{{ 'is-excluded' if x.status == 'cancelled' }}">
             <td class="nowrap">{{ x.extra_date.strftime('%d %b %Y') }}<span class="sub">by {{ x.created_by.name if x.created_by else '—' }}</span></td>
-            <td><a class="plate" href="{{ url_for('main.vehicle_statement', number=x.vehicle_number, **{'from': x.extra_date.isoformat(), 'to': x.extra_date.isoformat()}) }}">{{ x.vehicle_number }}</a></td>
+            {# a paid one opens the dates of its payment; a pending one the vehicle's current statement, where it is in the total #}
+            {% set st_args = {'from': x.payment.period_start.isoformat(), 'to': x.payment.period_end.isoformat()} if x.payment else {} %}
+            <td><a class="plate" href="{{ url_for('main.vehicle_statement', number=x.vehicle_number, **st_args) }}">{{ x.vehicle_number }}</a></td>
             <td class="fine-reason">{{ x.reason }}{% if x.note %}<span class="sub">{{ x.note }}</span>{% endif %}{% if x.cancel_reason %}<span class="sub">Cancelled: {{ x.cancel_reason }}</span>{% endif %}</td>
             <td class="num strong pos amount">+ {{ money(x.amount, 2) }}</td>
             <td>
               {% if x.status == 'paid' %}<a class="tag tag-fixed tag-link" href="{{ url_for('payments.detail', payment_id=x.payment_id) }}">Paid · {{ x.payment.invoice_no }}</a>
               {% elif x.status == 'cancelled' %}<span class="tag tag-plain">Cancelled</span>
-              {% else %}<span class="tag tag-capacity">Waiting</span>{% endif %}
+              {% else %}<span class="tag tag-capacity">Pending</span><span class="sub">In the next payment</span>{% endif %}
             </td>
             <td><div class="actions">
               {% if x.status == 'waiting' %}
@@ -75,7 +77,7 @@
           <input class="input plate" id="vehicle" name="vehicle" list="vehicle-list" value="{{ f.get('vehicle', prefill) }}" placeholder="WB19J1839" autocapitalize="characters" autocomplete="off" required>
           <datalist id="vehicle-list">{% for v in vehicles %}<option value="{{ v }}">{% endfor %}</datalist></div>
         <div class="field wide"><label for="extra_date">Date</label><input class="input" id="extra_date" name="extra_date" type="date" value="{{ f.get('extra_date', (prefill_date or today).isoformat()) }}" max="{{ today.isoformat() }}" required aria-describedby="date-hint">
-          <div class="hint" id="date-hint">The amount is added to the vehicle's total for this date and paid with that date's payment.</div></div>
+          <div class="hint" id="date-hint">The day it is for, shown on the invoice. The amount is in the vehicle's total straight away and goes into its next payment, whatever the date.</div></div>
         <div class="field wide"><label for="amount">Amount</label><div class="money-input"><span>₹</span><input class="input" id="amount" name="amount" inputmode="decimal" value="{{ f.get('amount', '') }}" required></div></div>
         <div class="field wide"><label for="reason">Reason</label>
           <input class="input" id="reason" name="reason" list="reason-list" maxlength="120" value="{{ f.get('reason', '') }}" placeholder="e.g. Extra trip for the night shift" autocomplete="off" required>

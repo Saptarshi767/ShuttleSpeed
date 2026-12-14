@@ -13,7 +13,8 @@ from sqlalchemy import func
 
 from . import billing
 from .extensions import db
-from .models import ExtraAmount, Trip, Vehicle, billable_statuses, get_rules, get_settings, local_now, local_today
+from .models import (ExtraAmount, Payment, Trip, Vehicle, billable_statuses, get_rules, get_settings, local_now,
+                     local_today)
 
 
 @dataclass
@@ -243,9 +244,13 @@ def build_period(start: date, end: date, vehicle_query: str | None = None,
             bucket.revenue += trip.revenue or 0
             bucket.vehicles.add(number)
 
-    # extra amounts dated in the period count in their vehicle's total, under the same filters as trips
-    extras = (ExtraAmount.query.filter(ExtraAmount.extra_date >= start, ExtraAmount.extra_date <= end,
-                                       ExtraAmount.cancelled_at.is_(None))
+    # extra amounts in a vehicle's total, under the same filters as trips: every pending one, whatever
+    # its date (it is added to the vehicle's next payment, like a fine is deducted from it), and the
+    # paid ones whose payment covers these dates
+    extras = (ExtraAmount.query.outerjoin(Payment, ExtraAmount.payment_id == Payment.id)
+              .filter(ExtraAmount.cancelled_at.is_(None),
+                      db.or_(ExtraAmount.payment_id.is_(None),
+                             db.and_(Payment.period_start <= end, Payment.period_end >= start)))
               .order_by(ExtraAmount.extra_date, ExtraAmount.id).all())
     for extra in extras:
         number = extra.vehicle_number
@@ -326,8 +331,8 @@ def vendor_sheet(wb, period: Period) -> None:
 
 
 def extras_sheet(wb, period: Period) -> None:
-    """'Extra Amounts' sheet: every extra amount dated in the period, with its reason and whether
-    it has been paid. Their total is the Extra Amount column of the other sheets."""
+    """'Extra Amounts' sheet: the extra amounts in these totals (every pending one, and the ones paid
+    with these dates), with reason and status. Their total is the Extra Amount column of the other sheets."""
     sheet = wb.create_sheet("Extra Amounts")
     cols = ["Date", "Vehicle", "Vendor Name", "Reason", "Details", "Amount", "Status", "Invoice", "Added By"]
     sheet.append(cols)
@@ -335,7 +340,7 @@ def extras_sheet(wb, period: Period) -> None:
     vendors = {s.number: s.vendor or None for s in period.vehicles}
     for e in sorted(period.extras, key=lambda x: (x.extra_date, x.vehicle_number, x.id)):
         sheet.append([e.extra_date, e.vehicle_number, vendors.get(e.vehicle_number), e.reason, e.note, e.amount,
-                      "Paid" if e.payment_id else "Waiting", e.payment.invoice_no if e.payment else None,
+                      "Paid" if e.payment_id else "Pending (next payment)", e.payment.invoice_no if e.payment else None,
                       e.created_by.name if e.created_by else None])
     sheet.append(["TOTAL", None, None, None, None, period.extra_total, None, None, None])
     _style_range(sheet, sheet.max_row, 1, len(cols), TOTAL_FILL, BOLD)
@@ -451,7 +456,7 @@ def export_workbook(period: Period) -> io.BytesIO:
     audit.freeze_panes = "A2"
     audit.auto_filter.ref = f"A1:{get_column_letter(len(head))}{audit.max_row}"
 
-    # Sheet 4: the extra amounts added to vehicles in these dates
+    # Sheet 4: the extra amounts in these totals
     extras_sheet(wb, period)
 
     # Sheet 3/4: daily and route summaries
@@ -492,7 +497,7 @@ def export_workbook(period: Period) -> io.BytesIO:
          ", ".join(sorted(s.number for s in period.vehicles if s.vehicle is not None and s.vehicle.is_fixed_special
                           and billing.is_large(s.vehicle.capacity, r))) or "none"),
         ("Capacity-wise basis", billing.BASIS_LABELS.get(r.basis, r.basis)),
-        ("Extra amounts in these dates", period.extra_total),
+        ("Extra amounts (pending ones, and the ones paid with these dates)", period.extra_total),
         ("Generated at (IST)", f"{now:%d-%m-%Y} {billing.fmt_time(now.time())}"),
     ]:
         rules.append(list(item))

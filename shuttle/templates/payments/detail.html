@@ -68,7 +68,7 @@
 
 {% if p.extras %}
 <section class="panel" aria-labelledby="pe-h">
-  <div class="panel-head"><h2 id="pe-h">Extra amounts added</h2><span class="note">{{ 'Back to waiting if this payment is voided' if not p.is_void else '' }}</span></div>
+  <div class="panel-head"><h2 id="pe-h">Extra amounts added</h2><span class="note">{{ 'Back to pending if this payment is voided' if not p.is_void else '' }}</span></div>
   <div class="table-wrap">
     <table class="table">
       <thead><tr><th scope="col">Date</th><th scope="col">Reason</th><th scope="col">Details</th><th scope="col" class="num">Amount</th></tr></thead>

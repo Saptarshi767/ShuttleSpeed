@@ -125,7 +125,7 @@ def new():
     if summary is None and vehicle is None:
         abort(404)
     fines = pay.outstanding_fines(number)
-    extras = pay.waiting_extras(number, start, end)
+    extras = pay.waiting_extras(number)
     settlement = pay.settle(sum(c.total for c in lines), fines, vehicle.vendor_type if vehicle else None, extras)
     # trips priced on seats booked because no revenue (Time Wise) file has given their actual count
     no_count = []
@@ -239,6 +239,6 @@ def void(payment_id: int):
               {"invoice": payment.invoice_no, "vehicle": payment.vehicle_number, "amount": payment.amount, "reason": reason})
         flash(f"{payment.invoice_no} voided. Its days are pending again and their trips can be changed."
               + (f" Its {had_fines} fine{'s' if had_fines != 1 else ''} will be deducted from the next payment instead." if had_fines else "")
-              + (" Its extra amounts are waiting again." if payment.extra_amount else ""),
+              + (" Its extra amounts are pending again and go into the vehicle's next payment." if payment.extra_amount else ""),
               "info")
     return redirect(url_for("payments.detail", payment_id=payment.id))

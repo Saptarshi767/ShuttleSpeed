@@ -1,5 +1,6 @@
-"""Extra amounts added to a vehicle's pay, each with a reason. An extra amount counts in its
-vehicle's total for its date and is paid with the payment that covers that date."""
+"""Extra amounts added to a vehicle's pay, each with a reason. A pending extra amount is in its
+vehicle's total on every page and goes into the vehicle's next payment, whatever its date (like a
+fine, the other way round)."""
 from __future__ import annotations
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
@@ -50,12 +51,8 @@ def extras():
                                 amount=round(amount, 2), note=note, created_by_id=current_user.id)
             db.session.add(extra)
             db.session.commit()
-            flash(f"Extra amount \u20b9{extra.amount:,.2f} added to {number} for {extra_date:%d %b %Y} ({reason}). "
-                  "It is part of the vehicle's total for that date and is paid with it.", "success")
-            hit = payments.paid_day(number, extra_date)
-            if hit is not None:  # still payable: a payment for that date picks up just the extra amount
-                flash(f"{number} on {extra_date:%d %b %Y} is already paid ({hit.payment.invoice_no}), so this extra "
-                      "amount is pending on its own. Pay it from the vehicle's statement for that date.", "warning")
+            flash(f"Extra amount \u20b9{extra.amount:,.2f} added to {number} ({reason}, {extra_date:%d %b %Y}). "
+                  f"It is pending, in {number}'s total, and goes into its next payment.", "success")
             return redirect(url_for("extras.extras", show="waiting"))
         for e in errors:
             flash(e, "error")

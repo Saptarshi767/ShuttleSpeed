@@ -241,13 +241,13 @@ class Fine(db.Model):
 
 
 class ExtraAmount(db.Model):
-    """An extra amount added to a vehicle's pay, with a reason (Extra amounts tab). It belongs to
-    its date like a trip does: it counts in that period's vehicle total and is paid with the
-    payment that covers its date.
+    """An extra amount added to a vehicle's pay, with a reason (Extra amounts tab). While pending it
+    is in the vehicle's total on every page and goes into the vehicle's next payment, whatever its
+    date; once paid it belongs to the dates of that payment.
 
-    waiting:   not cancelled and payment_id is None
-    paid:      payment_id set (locked; voiding that payment makes it waiting again)
-    cancelled: cancelled_at set (only while waiting)
+    waiting:   not cancelled and payment_id is None (shown as "Pending")
+    paid:      payment_id set (locked; voiding that payment makes it pending again)
+    cancelled: cancelled_at set (only while pending)
     """
     __tablename__ = "extra_amounts"
 

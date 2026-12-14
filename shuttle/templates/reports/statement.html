@@ -47,7 +47,8 @@
     <dl class="ledger">
       <div><dt>Fixed<small>{{ summary.fixed_days }} day{{ 's' if summary.fixed_days != 1 }} with a fixed amount</small></dt><span class="leader"></span><dd>{{ money(summary.fixed, 2) }}</dd></div>
       <div><dt>Capacity-wise<small>{{ summary.passengers|inr }} passengers, {{ summary.trips }} trips</small></dt><span class="leader"></span><dd>{{ money(summary.capacity, 2) }}</dd></div>
-      <div><dt>Extra amounts<small>{% if summary.extra %}<a href="#extras-h">{{ summary.extras|length }} in these dates</a>{% else %}None in these dates{% endif %}{% if current_user.can('add_extras') %}<span class="no-print"> · <a href="{{ url_for('extras.extras', vehicle=number, date=period.end.isoformat() if period.end <= today() else none) }}">Add</a></span>{% endif %}</small></dt><span class="leader"></span><dd class="{{ 'pos' if summary.extra }}">+ {{ money(summary.extra, 2) }}</dd></div>
+      {% set ex_pending = summary.extras|rejectattr('payment_id')|list|length %}
+      <div><dt>Extra amounts<small>{% if summary.extra %}<a href="#extras-h">{% if ex_pending %}{{ ex_pending }} pending{% endif %}{% if ex_pending and ex_pending != summary.extras|length %}, {% endif %}{% if summary.extras|length - ex_pending %}{{ summary.extras|length - ex_pending }} paid{% endif %}</a>{% else %}None pending{% endif %}{% if current_user.can('add_extras') %}<span class="no-print"> · <a href="{{ url_for('extras.extras', vehicle=number, date=period.end.isoformat() if period.end <= today() else none) }}">Add</a></span>{% endif %}</small></dt><span class="leader"></span><dd class="{{ 'pos' if summary.extra }}">+ {{ money(summary.extra, 2) }}</dd></div>
       <div class="total"><dt>Gross billing</dt><span class="leader"></span><dd>{{ money(summary.total, 2) }}</dd></div>
       {% if balance %}
       <div><dt>Paid<small>{{ balance.invoices|length }} day{{ 's' if balance.invoices|length != 1 }} invoiced</small></dt><span class="leader"></span><dd class="pos">{{ money(balance.paid, 2) }}</dd></div>
@@ -118,7 +119,7 @@
 
 {% if summary and summary.extras %}
 <section class="panel" aria-labelledby="extras-h">
-  <div class="panel-head"><h2 id="extras-h">Extra amounts</h2><span class="note">Dated in these dates, part of the gross billing</span>
+  <div class="panel-head"><h2 id="extras-h">Extra amounts</h2><span class="note">Pending ones go into the next payment, whatever their date. Part of the gross billing.</span>
     {% if current_user.can('view_extras') %}<a class="btn btn-quiet btn-sm end" href="{{ url_for('extras.extras', q=number, show='all') }}">All for {{ number }}</a>{% endif %}</div>
   <div class="table-wrap">
     <table class="table">

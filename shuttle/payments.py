@@ -55,8 +55,9 @@ class Balance:
 
 
 def balances(period) -> tuple[dict[str, Balance], Balance]:
-    """Paid and pending per vehicle for a reports.Period, plus the overall total. Extra amounts
-    dated in the period count like a day: paid once on a payment, pending until then."""
+    """Paid and pending per vehicle for a reports.Period, plus the overall total. The period's extra
+    amounts (every pending one, and the ones paid with these dates) count like a day: pending until
+    a payment takes them, then paid."""
     paid = paid_days(period.start, period.end, [s.number for s in period.vehicles])
     out: dict[str, Balance] = {}
     for s in period.vehicles:
@@ -123,12 +124,11 @@ def outstanding_fine_totals(numbers: list[str] | None = None) -> dict[str, float
     return totals
 
 
-def waiting_extras(number: str, start: date, end: date) -> list[ExtraAmount]:
-    """Extra amounts of `number` dated between start and end that are not paid or cancelled.
-    A payment for those dates adds them to the gross billing."""
+def waiting_extras(number: str) -> list[ExtraAmount]:
+    """Extra amounts of `number` that are not paid or cancelled, whatever their date. The vehicle's
+    next payment adds them all to its gross billing, the way waiting fines are deducted from it."""
     return (ExtraAmount.query.filter(ExtraAmount.vehicle_number == number, ExtraAmount.payment_id.is_(None),
-                                     ExtraAmount.cancelled_at.is_(None), ExtraAmount.extra_date >= start,
-                                     ExtraAmount.extra_date <= end)
+                                     ExtraAmount.cancelled_at.is_(None))
             .order_by(ExtraAmount.extra_date, ExtraAmount.id).all())
 
 
@@ -172,13 +172,14 @@ def record_payment(number: str, start: date, end: date, paid_on: date, reference
     """Pay the pending days of `number` and its waiting extra amounts in these dates. `fine_ids`
     are the outstanding fines to deduct (None deducts all of them)."""
     _, _, vehicle, lines = unpaid_lines(number, start, end)
-    extras = waiting_extras(number, start, end)
+    extras = waiting_extras(number)
     if not lines and not extras:
         raise PaymentError(f"Nothing left to pay for {number} between {start:%d %b} and {end:%d %b %Y}.")
     fines = outstanding_fines(number)
     if fine_ids is not None:
         fines = [f for f in fines if f.id in set(fine_ids)]
-    covered = [c.day for c in lines] + [e.extra_date for e in extras]
+    # the period is the days paid; a payment of extra amounts only covers the dates it was made for
+    covered = [c.day for c in lines] or [start, end]
     payment = Payment(
         vehicle_number=number,
         vendor_name=vehicle.fleet_partner if vehicle else None,
