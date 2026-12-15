@@ -17,6 +17,7 @@ A small web app for a shuttle operator's accounts team. It reads the trip export
 - **No pay.** Any trip can be marked "no pay" in the Trip ledger until its day is paid. Paid days are locked so they always match the invoice; an administrator can void a payment to unlock them.
 - **Users.** Sign in with email or phone number and a password, or with a 6-digit code emailed to you. **Forgot password** emails a reset code.
 - **Roles and permissions.** Each user has one role. On **Users and access → Roles and permissions** an administrator ticks, per role, which tabs it sees and which actions it may take (21 permissions, e.g. Record payments, Void payments, Delete vehicles). Hidden tabs are also blocked if typed in (`shuttle/rbac.py`). Built in: Administrator (everything, and the only role that manages users and roles) and Accounts staff; add any others (Viewer, Supervisor, ...).
+- **Change requests (administrator approval).** Every change a user who is not an administrator makes, on any tab (vehicles, trips, uploads, payments, fines, extra amounts, payment rules, ...), waits for an administrator's approval. It is tried out first without saving: a mistake is shown at once and never sent; otherwise it is stored with what it would change (before → after) and the uploaded file, if any. Administrators see it under the bell and on **Approvals → Change requests**, with **Approve** (applies it exactly as sent, as that user) and **Reject** (optional reason). The user who sent it sees the answer under the bell. Administrators' own changes apply straight away (`shuttle/approvals.py`).
 - **Bulk delete.** Tick vehicles on the Vehicles tab and press **Delete selected** (needs the Delete vehicles permission). Their trips, payments and fines are kept.
 - **Delete data (administrators only).** Administration → **Delete data** permanently removes chosen data (trips, optionally for some dates only; payments; fines; vehicles; routes; upload history). It needs the administrator's password and the word DELETE typed in, then a final confirmation listing the counts. The server refuses anyone who is not an administrator with a 403, whatever the request, and five wrong passwords lock it for 10 minutes. **Download backup** saves every table to Excel first. Users, roles, rules and fine reasons are never deleted.
 - **Audit log (administrators only).** Every data deletion, refused attempt, trip / vehicle / route deletion, payment void and fine cancellation is recorded with who, when (IST), from which address and what.
@@ -176,6 +177,7 @@ shuttle/
   importers.py              Excel / CSV upload parsing and templates
   models.py                 database tables
   security.py               CSRF, login throttling, roles
+  approvals.py              change requests: non-administrators' changes wait for approval
   views/                    pages: auth, main (dashboard, reports), fleet, trips, payments, admin
   templates/                Jinja templates
   static/                   app.css (design tokens at the top), app.js

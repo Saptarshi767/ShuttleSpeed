@@ -220,9 +220,21 @@ def record_payment(number: str, start: date, end: date, paid_on: date, reference
         f.payment_id = payment.id
     for e in extras:
         e.payment_id = payment.id
-    payment.invoice_no = f"INV-{paid_on:%Y%m}-{payment.id:04d}"
+    payment.invoice_no = f"INV-{paid_on:%Y%m}-{_next_invoice_serial():04d}"
     db.session.commit()
     return payment
+
+
+def _next_invoice_serial() -> int:
+    """The running number on the next invoice: one more than the highest so far, so invoices are
+    numbered without gaps. (Database ids can skip: a change tried out for approval and rolled back
+    still uses one up.)"""
+    best = 0
+    for (number,) in db.session.query(Payment.invoice_no).filter(Payment.invoice_no.isnot(None)):
+        tail = number.rsplit("-", 1)[-1]
+        if tail.isdigit():
+            best = max(best, int(tail))
+    return best + 1
 
 
 def void_payment(payment: Payment, user_id: int, reason: str) -> None:
@@ -472,6 +484,12 @@ def send_invoice(payment: Payment) -> str:
     """Email the invoice to the vendor. Updates and returns payment.email_status."""
     if not payment.vendor_email:
         payment.email_status, payment.email_error = "no_email", None
+        db.session.commit()
+        return payment.email_status
+    from . import approvals
+    if approvals.in_trial_run():   # a change being tried out for approval: send nothing yet
+        approvals.note_action(f"Email invoice {payment.invoice_no} to {payment.vendor_email}")
+        payment.email_status, payment.email_error = "sent", None
         db.session.commit()
         return payment.email_status
     cfg = mail_config()

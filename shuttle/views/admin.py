@@ -167,6 +167,9 @@ def mail_test():
 
     from .. import emails, mailer
     back = redirect(url_for("admin.settings") + "#mail")
+    from .. import approvals
+    if approvals.in_trial_run():   # checked for approval first (approvals.py): it changes nothing, so it then runs
+        return back
     cfg = mailer.config()
     if cfg is None:
         flash("Email is not set up on this server, so nothing could be sent.", "error")

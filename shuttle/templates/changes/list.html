@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+{% from "_macros.html" import empty_state %}
+{% set admin = current_user.is_admin %}
+{% block title %}Change requests{% endblock %}
+{% block heading %}Change requests{% endblock %}
+{% block lede %}{% if admin %}Changes other users made, waiting for your approval. Nothing changes until you approve; approving applies it exactly as they sent it.{% else %}The changes you make are sent here for an administrator's approval. Nothing changes until it is approved. The answer also shows under the bell.{% endif %}{% endblock %}
+
+{% macro status_tag(r) -%}
+{% set tone = {'pending': 'capacity', 'applying': 'plain', 'approved': 'fixed', 'failed': 'danger', 'rejected': 'danger', 'withdrawn': 'plain'}.get(r.status, 'plain') %}
+<span class="tag tag-{{ tone }}">{{ r.status_label }}</span>
+{%- endmacro %}
+
+{% macro change_item(it) -%}
+<div class="cr-item">
+  <p class="cr-item-head"><b>{{ it.label }}</b> <span class="cr-kind cr-kind-{{ it.kind }}">{{ {'add': 'added', 'change': 'changed', 'delete': 'removed'}[it.kind] }}</span></p>
+  {% if it.fields %}
+  <table class="cr-diff">
+    {% if it.kind == 'change' %}
+    <thead><tr><th scope="col">What</th><th scope="col">Now</th><th scope="col">After approval</th></tr></thead>
+    <tbody>{% for name, old, new in it.fields %}<tr><th scope="row">{{ name }}</th><td class="cr-old">{{ old }}</td><td class="cr-new">{{ new }}</td></tr>{% endfor %}</tbody>
+    {% else %}
+    <tbody>{% for name, old, new in it.fields %}<tr><th scope="row">{{ name }}</th><td class="cr-new" colspan="2">{{ new }}</td></tr>{% endfor %}</tbody>
+    {% endif %}
+  </table>
+  {% endif %}
+</div>
+{%- endmacro %}
+
+{% block content %}
+<section class="panel" aria-label="Change requests">
+  <div class="panel-head cr-tabs">
+    <nav class="segmented" aria-label="Show">
+      {% for key, label in shows.items() %}
+      <a href="{{ url_for('changes.requests', show=key) }}" {% if show == key %}aria-current="true"{% endif %}>{{ label }} <small>{{ tab_counts[key]|inr }}</small></a>
+      {% endfor %}
+    </nav>
+    {% if limited %}<span class="note">Showing the latest {{ items|length }}.</span>{% endif %}
+  </div>
+
+  {% if items %}
+  <ol class="cr-list">
+    {% for r in items %}
+    {% set ch = r.change_list %}
+    <li class="cr" id="cr-{{ r.id }}">
+      <div class="cr-head">
+        <div class="cr-what">
+          <h2>{{ r.title }}</h2>
+          {% if r.target %}<p class="cr-target">{{ r.target }}</p>{% endif %}
+          <p class="cr-meta">{% if admin %}Sent by <b>{{ r.user_name or 'a removed user' }}</b>{% else %}Sent{% endif %} {{ r.created_at|ist }} · #{{ r.id }}</p>
+        </div>
+        <div class="cr-state">{{ status_tag(r) }}{% if r.id in new_ids %} <span class="tag tag-plain">New</span>{% endif %}</div>
+      </div>
+
+      <div class="cr-body">
+        {% set items_ = ch.get('items', []) %}
+        {% if items_|length <= 3 %}
+        {# a small change: every row with its before and after #}
+        {% for it in items_ %}{{ change_item(it) }}{% endfor %}
+        {% if not ch.get('complete', true) %}
+        <ul class="cr-counts">{% for c in ch.get('counts', []) %}<li>{{ c }}</li>{% endfor %}</ul>
+        {% endif %}
+        {% else %}
+        {# a big one (an upload, a bulk change): the totals first, then the rows one line each #}
+        <ul class="cr-counts">{% for c in ch.get('counts', []) %}<li>{{ c }}</li>{% endfor %}</ul>
+        {% if items_ %}
+        <details class="cr-more">
+          <summary>{{ 'See the rows it changes' if ch.get('complete', true) else 'See the first rows it changes' }} ({{ items_|length|inr }})</summary>
+          <ul class="cr-rows">
+            {% for it in items_ %}
+            <li><b>{{ it.label }}</b> <span class="cr-kind cr-kind-{{ it.kind }}">{{ {'add': 'added', 'change': 'changed', 'delete': 'removed'}[it.kind] }}</span>
+              {%- if it.kind == 'change' %}: {% for name, old, new in it.fields %}{{ name }} <span class="cr-old">{{ old }}</span> → <span class="cr-new">{{ new }}</span>{{ '; ' if not loop.last }}{% endfor %}{% endif %}</li>
+            {% endfor %}
+          </ul>
+        </details>
+        {% endif %}
+        {% endif %}
+        {% if ch.get('bulk') %}
+        <ul class="cr-counts">{% for c in ch.bulk %}<li>{{ c }}</li>{% endfor %}</ul>
+        {% endif %}
+        {% if ch.get('actions') %}
+        <p class="cr-also"><b>Also:</b> {{ ch.actions|join('; ') }}.</p>
+        {% endif %}
+        {% if r.files %}
+        <ul class="cr-files">
+          {% for f in r.files %}
+          <li>File <b>{{ f.filename }}</b> <span class="muted">({{ '%.1f MB'|format(f.size / 1048576) if f.size >= 1048576 else '%.0f KB'|format([f.size / 1024, 1]|max) }})</span>
+            <a href="{{ url_for('changes.file', request_id=r.id, file_id=f.id) }}">Download</a></li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        {% if not items_ and not ch.get('counts') and not ch.get('bulk') and not ch.get('actions') and not r.files %}
+        <p class="muted">No details were recorded for this change.</p>
+        {% endif %}
+        {% if r.note_list %}
+        <div class="cr-notes">
+          <p class="cr-label">What the page said when it was tried out</p>
+          <ul>{% for n in r.note_list %}<li>{{ n }}</li>{% endfor %}</ul>
+        </div>
+        {% endif %}
+
+        {% if r.status in ('approved', 'failed', 'rejected', 'withdrawn') %}
+        <div class="cr-decision cr-decision-{{ r.status }}">
+          {% if r.status == 'withdrawn' %}
+          <p><b>Withdrawn</b> by {{ r.decided_by_name or r.user_name }} {{ r.decided_at|ist }}.</p>
+          {% else %}
+          <p><b>{{ 'Rejected' if r.status == 'rejected' else 'Approved' }}</b> by {{ r.decided_by_name or 'an administrator' }} {{ r.decided_at|ist }}.
+            {% if r.status == 'failed' %}It could not be applied, so nothing was changed.{% endif %}</p>
+          {% if r.status == 'rejected' %}<p>{{ ('Reason: ' ~ r.decision_note) if r.decision_note else 'No reason given.' }}</p>{% endif %}
+          {% if r.result_list %}<ul>{% for m in r.result_list %}<li>{{ m }}</li>{% endfor %}</ul>{% endif %}
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+
+      {% if r.status == 'pending' and (admin or r.user_id == current_user.id) %}
+      <div class="cr-actions no-print">
+        {% if admin %}
+        <form method="post" action="{{ url_for('changes.approve', request_id=r.id) }}" data-busy="Applying…">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="btn btn-primary btn-sm" type="submit">Approve</button>
+        </form>
+        <details class="pop">
+          <summary class="btn btn-secondary btn-sm">Reject</summary>
+          <form class="pop-body" method="post" action="{{ url_for('changes.reject', request_id=r.id) }}">
+            <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+            <p>Reject this change? Nothing is changed, and {{ r.user_name or 'the user' }} sees your answer under the bell.</p>
+            <label class="label-sm" for="rr-{{ r.id }}">Reason (optional)</label>
+            <input class="input input-sm" id="rr-{{ r.id }}" name="reason" maxlength="500" placeholder="e.g. the fixed amount is wrong">
+            <button class="btn btn-danger btn-sm" type="submit">Reject change</button>
+          </form>
+        </details>
+        {% else %}
+        <form method="post" action="{{ url_for('changes.withdraw', request_id=r.id) }}">
+          <input type="hidden" name="_csrf" value="{{ csrf_token() }}">
+          <button class="btn btn-secondary btn-sm" type="submit">Withdraw</button>
+        </form>
+        <span class="muted">Waiting for an administrator.</span>
+        {% endif %}
+      </div>
+      {% elif r.status == 'applying' %}
+      <div class="cr-actions"><span class="muted">An administrator approved it a moment ago; it is being applied.</span></div>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ol>
+  {% elif show == 'waiting' %}
+    {% if admin %}
+    {{ empty_state("Nothing waits for approval", "When another user changes something, on any tab, it shows up here for you to approve or reject. You also see it under the bell.") }}
+    {% else %}
+    {{ empty_state("Nothing waits for approval", "When you change something, on any tab, it is sent here for an administrator's approval.") }}
+    {% endif %}
+  {% else %}
+    {{ empty_state("No change requests here", "Change requests show up here once they are sent." if admin else "Changes you send for approval show up here, with the administrator's answer.") }}
+  {% endif %}
+</section>
+{% endblock %}

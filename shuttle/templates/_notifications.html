@@ -1,4 +1,4 @@
-{# The bell at the top right of every page (notifications.py). Not shown to roles that see none of its kinds. #}
+{# The bell at the top right of every page (notifications.py), for everyone signed in. #}
 {% from "_macros.html" import icon, money %}
 {% set note = notifications() %}
 {% if note is not none %}
@@ -10,12 +10,12 @@
   <div class="notify-panel" role="region" aria-label="Notifications">
     <p class="notify-head"><span>Needs attention</span>{% if note.total %}<span class="notify-total">{{ note.total|inr }}</span>{% endif %}</p>
     {% for grp in note.groups %}
-    <section class="notify-group" aria-labelledby="notify-{{ grp.key }}">
+    <section class="notify-group" data-kind="{{ grp.key }}" aria-labelledby="notify-{{ grp.key }}">
       <p class="notify-title" id="notify-{{ grp.key }}"><span>{{ grp.title }}</span><b>{{ grp.count|inr }}</b></p>
       <p class="notify-sum">{{ grp.summary }}</p>
       <ul class="notify-items">
         {% for it in grp.items %}
-        <li><a href="{{ it.href }}"><span class="plate">{{ it.plate }}</span><span class="notify-detail">{{ it.detail }}</span>{% if it.amount is not none %}<span class="notify-amount">{{ money(it.amount) }}</span>{% endif %}</a></li>
+        <li><a href="{{ it.href }}">{% if it.tag %}<span class="tag tag-{{ it.tone }}">{{ it.tag }}</span>{% elif it.when %}<span class="notify-when">{{ it.when }}</span>{% else %}<span class="plate">{{ it.plate }}</span>{% endif %}<span class="notify-detail">{{ it.detail }}</span>{% if it.amount is not none %}<span class="notify-amount">{{ money(it.amount) }}</span>{% endif %}</a></li>
         {% endfor %}
       </ul>
       <a class="notify-more" href="{{ grp.href }}">{{ grp.link_text }}{% if grp.more and grp.count > grp.items|length %}, all {{ grp.count|inr }}{% endif %}</a>

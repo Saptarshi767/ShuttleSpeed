@@ -758,6 +758,59 @@ a.tag-link:hover { text-decoration: underline; }
 @media (pointer: coarse) {
   .notify-items a { min-height: 44px; align-items: center; }
 }
+.notify-when { color: var(--muted); font-size: var(--text-xs); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* change requests: the whole line matters (who, what, which vehicle), so it wraps instead of being cut */
+.notify-group[data-kind="approvals"] .notify-detail, .notify-group[data-kind="answers"] .notify-detail { white-space: normal; overflow-wrap: anywhere; }
+
+/* ---------- change requests (approvals.py): changes waiting for an administrator ----------
+   One entry per request, ruled like a ledger: what it changes (now -> after approval) on the
+   left, the decision buttons under it. The count beside the menu link is red only for an
+   administrator, for whom each one waits on an action. */
+.nav-links a.nav-with-count { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); }
+.nav-count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--none-tint); color: var(--ink-2); font-size: 11.5px; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+.nav-count-act { background: var(--danger); color: #fff; }
+.cr-tabs { align-items: center; }
+.cr-list { list-style: none; margin: 0; padding: 0; }
+.cr { padding: var(--s4) var(--s5) var(--s5); scroll-margin-top: var(--s5); }
+.cr + .cr { border-top: 1px solid var(--rule); }
+.cr:target { background: var(--sheet-alt); }
+.cr-head { display: flex; justify-content: space-between; align-items: flex-start; gap: var(--s4); }
+.cr-what { min-width: 0; }
+.cr-what h2 { font-size: var(--text-md); font-weight: 700; }
+.cr-target { margin-top: 2px; font-weight: 600; color: var(--ink-2); overflow-wrap: anywhere; }
+.cr-meta { margin-top: 2px; font-size: var(--text-sm); color: var(--muted); }
+.cr-state { flex: none; display: flex; gap: var(--s1); }
+.cr-body { display: grid; gap: var(--s3); margin-top: var(--s3); max-width: 760px; }
+.cr-item-head { font-size: var(--text-sm); }
+.cr-kind { font-size: var(--text-xs); font-weight: 700; color: var(--muted); }
+.cr-kind-delete { color: var(--danger); }
+.cr-diff { width: 100%; margin-top: var(--s1); border-collapse: collapse; font-size: var(--text-sm); }
+.cr-diff th, .cr-diff td { padding: 5px var(--s2); border-bottom: 1px solid var(--rule); text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.cr-diff thead th { font-size: var(--text-xs); font-weight: 600; color: var(--muted); background: var(--sheet-alt); }
+.cr-diff tbody th { width: 34%; font-weight: 600; color: var(--ink-2); }
+.cr-old { color: var(--muted); text-decoration: line-through; text-decoration-color: rgba(92, 100, 119, .5); }
+.cr-new { color: var(--ink); font-weight: 600; }
+.cr-more > summary { cursor: pointer; font-size: var(--text-sm); font-weight: 600; color: var(--brand); }
+.cr-more[open] > summary { margin-bottom: var(--s3); }
+.cr-rows { margin: 0; padding-left: 18px; font-size: var(--text-sm); color: var(--ink-2); max-height: 360px; overflow-y: auto; }
+.cr-rows li + li { margin-top: 2px; }
+.cr-rows .cr-new { font-weight: 600; }
+.cr-counts, .cr-files, .cr-notes ul, .cr-decision ul { margin: 0; padding-left: 18px; font-size: var(--text-sm); color: var(--ink-2); }
+.cr-also { font-size: var(--text-sm); color: var(--ink-2); }
+.cr-label { font-size: var(--text-xs); font-weight: 600; color: var(--muted); margin-bottom: 2px; }
+.cr-decision { padding: var(--s2) var(--s3); border-left: 3px solid var(--brand); background: var(--sheet-alt); font-size: var(--text-sm); color: var(--ink-2); }
+.cr-decision ul { margin-top: var(--s1); }
+.cr-decision-rejected, .cr-decision-failed { border-left-color: var(--danger); }
+.cr-decision-withdrawn { border-left-color: var(--rule-strong); }
+.cr-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); margin-top: var(--s4); }
+.cr-actions form { margin: 0; }
+.cr-actions .pop-body { right: auto; left: 0; }
+.cr-actions .label-sm { font-size: var(--text-xs); font-weight: 600; color: var(--ink-2); }
+@media (max-width: 860px) {
+  .cr { padding-left: var(--s4); padding-right: var(--s4); }
+  .cr-head { flex-direction: column; gap: var(--s2); }
+  .cr-diff tbody th { width: 40%; }
+}
 
 /* ---------- print: statements and the payment report ---------- */
 @media print {

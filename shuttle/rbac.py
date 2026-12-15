@@ -98,12 +98,16 @@ ENDPOINTS: dict[str, str | tuple[str, str]] = {
 }
 # only the admin role, never grantable: whoever manages access could otherwise give themselves anything
 ADMIN_ONLY = {"admin.users", "admin.user_new", "admin.user_edit", "admin.roles",
-              "admin.data_tools", "admin.data_backup", "admin.data_delete", "admin.audit_log"}
+              "admin.data_tools", "admin.data_backup", "admin.data_delete", "admin.audit_log",
+              # approving changes (approvals.py): only administrators decide
+              "changes.approve", "changes.reject"}
 # refused with a 403 and written to the audit log, never silently redirected
 SENSITIVE = {"admin.data_tools", "admin.data_backup", "admin.data_delete"}
 # open to every signed-in user (or to everyone)
 OPEN = {"static", "healthz", "auth.setup", "auth.login", "auth.code_login", "auth.forgot", "auth.reset",
-        "auth.change_password", "auth.logout", "auth.account", "session_status", "session_keep_alive"}
+        "auth.change_password", "auth.logout", "auth.account", "session_status", "session_keep_alive",
+        # everyone sees their own change requests (administrators see all), and can withdraw their own
+        "changes.requests", "changes.withdraw", "changes.file"}
 
 # where to land after signing in, first allowed wins
 HOME_ORDER = [("view_dashboard", "main.dashboard"), ("view_report", "main.payment_report"),

@@ -97,6 +97,12 @@ def send_fine_notice(fine: Fine) -> str:
         fine.email_status, fine.email_error = "no_email", None
         db.session.commit()
         return fine.email_status
+    from . import approvals
+    if approvals.in_trial_run():   # a change being tried out for approval: send nothing yet
+        approvals.note_action(f"Email the fine notice to {vehicle.vendor_email}")
+        fine.email_status, fine.email_error = "sent", None
+        db.session.commit()
+        return fine.email_status
     cfg = mailer.config()
     if cfg is None:
         outbox = Path(current_app.instance_path) / "outbox"

@@ -112,6 +112,11 @@ class AuditLog(db.Model):
         "extra_cancel": "Extra amount cancelled",
         "trip_rule": "Trip payment changed",
         "vehicle_special_case": "Vehicle special case",
+        "change_requested": "Change sent for approval",
+        "change_approved": "Change approved",
+        "change_rejected": "Change rejected",
+        "change_failed": "Change approved, not applied",
+        "change_withdrawn": "Change request withdrawn",
         "email_change": "Vendor email changed",
         "access_denied": "Access refused",
     }
@@ -134,6 +139,96 @@ def audit(action: str, summary: str, details: dict | None = None, commit: bool =
         ip=(request.remote_addr if has_request_context() else None)))
     if commit:
         db.session.commit()
+
+
+class ChangeRequest(db.Model):
+    """A change sent by a user who is not an administrator, held until an administrator approves it
+    (approvals.py). It keeps the form exactly as sent (uploaded files in ChangeRequestFile) and what
+    a trial run of it showed it would change, so the administrator can see before -> after.
+
+    pending:   waiting for an administrator
+    applying:  approved a moment ago and being applied (it cannot be approved twice)
+    approved:  approved and applied
+    failed:    approved, but it could not be applied any more (e.g. the days were paid meanwhile)
+    rejected:  rejected by an administrator (decision_note = the reason)
+    withdrawn: taken back by the user who sent it
+    """
+    __tablename__ = "change_requests"
+
+    STATUS_LABELS = {"pending": "Waiting for approval", "applying": "Being applied", "approved": "Approved",
+                     "failed": "Approved, not applied", "rejected": "Rejected", "withdrawn": "Withdrawn"}
+
+    id = db.Column(db.Integer, primary_key=True)
+    created_at = db.Column(db.DateTime, nullable=False, default=utcnow, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True, index=True)
+    user_name = db.Column(db.String(120), nullable=True)
+    user_email = db.Column(db.String(255), nullable=True)
+    endpoint = db.Column(db.String(80), nullable=False)
+    method = db.Column(db.String(10), nullable=False, default="POST")
+    path = db.Column(db.String(500), nullable=False)
+    query_string = db.Column(db.Text, nullable=True)
+    view_args = db.Column(db.Text, nullable=True)      # JSON
+    form = db.Column(db.Text, nullable=True)           # JSON list of [name, value], as sent
+    title = db.Column(db.String(200), nullable=False)
+    target = db.Column(db.String(300), nullable=True)  # what it is about, e.g. "Vehicle WB13C0657"
+    notes = db.Column(db.Text, nullable=True)          # JSON list: what the page said it would do
+    changes = db.Column(db.Text, nullable=True)        # JSON: {"items": [...], "counts": [...]}
+    status = db.Column(db.String(20), nullable=False, default="pending", index=True)
+    decided_at = db.Column(db.DateTime, nullable=True)
+    decided_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
+    decided_by_name = db.Column(db.String(120), nullable=True)
+    decision_note = db.Column(db.String(500), nullable=True)   # why it was rejected
+    result = db.Column(db.Text, nullable=True)                 # JSON list: what applying it said
+    # False once decided, until the user who sent it has seen the answer (bell)
+    seen_by_requester = db.Column(db.Boolean, nullable=False, default=True)
+
+    user = db.relationship("User", foreign_keys=[user_id])
+    decided_by = db.relationship("User", foreign_keys=[decided_by_id])
+    files = db.relationship("ChangeRequestFile", back_populates="request", cascade="all, delete-orphan",
+                            order_by="ChangeRequestFile.id")
+
+    @staticmethod
+    def _json(raw, default):
+        import json
+        try:
+            return json.loads(raw) if raw else default
+        except ValueError:
+            return default
+
+    @property
+    def status_label(self) -> str:
+        return self.STATUS_LABELS.get(self.status, self.status)
+
+    @property
+    def note_list(self) -> list[str]:
+        return self._json(self.notes, [])
+
+    @property
+    def change_list(self) -> dict:
+        return self._json(self.changes, {"items": [], "counts": []})
+
+    @property
+    def result_list(self) -> list[str]:
+        return self._json(self.result, [])
+
+    @property
+    def headline(self) -> str:
+        return f"{self.title}: {self.target}" if self.target else self.title
+
+
+class ChangeRequestFile(db.Model):
+    """A file uploaded with a change request (e.g. a Trip Wise file), kept until it is decided."""
+    __tablename__ = "change_request_files"
+
+    id = db.Column(db.Integer, primary_key=True)
+    request_id = db.Column(db.Integer, db.ForeignKey("change_requests.id"), nullable=False, index=True)
+    field = db.Column(db.String(60), nullable=False)
+    filename = db.Column(db.String(255), nullable=False)
+    mimetype = db.Column(db.String(120), nullable=True)
+    size = db.Column(db.Integer, nullable=False, default=0)
+    data = db.Column(db.LargeBinary, nullable=False)
+
+    request = db.relationship("ChangeRequest", back_populates="files")
 
 
 class Role(db.Model):

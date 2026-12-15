@@ -152,11 +152,12 @@ def create_app(config: dict | None = None) -> Flask:
     login_manager.init_app(app)
 
     # host routing runs before CSRF and sign-in checks, so wrong-host requests move first
-    from . import hosts, notifications, rbac, security, session_timeout
+    from . import approvals, hosts, notifications, rbac, security, session_timeout
     hosts.init_app(app, hosts.from_env())
     session_timeout.init_app(app)   # an idle session is signed out before any other check
     security.init_app(app)
     rbac.init_app(app)
+    approvals.init_app(app)         # after the CSRF and role checks: only allowed changes are held
     notifications.init_app(app)
 
     @app.route("/healthz")
@@ -164,8 +165,8 @@ def create_app(config: dict | None = None) -> Flask:
         db.session.execute(text("SELECT 1"))
         return {"status": "ok"}
 
-    from .views import admin, auth, extras, fines, fleet, main, payments, trips
-    for module in (auth, main, fleet, trips, payments, fines, extras, admin):
+    from .views import admin, auth, changes, extras, fines, fleet, main, payments, trips
+    for module in (auth, main, fleet, trips, payments, fines, extras, changes, admin):
         app.register_blueprint(module.bp)
 
     from . import billing, models

@@ -29,6 +29,16 @@
     {# each tab is shown only if the user's role includes its permission (rbac.py) #}
     {% set cu = current_user %}
     <nav class="nav-links">
+      {# changes by users who are not administrators wait for an administrator (approvals.py):
+         administrators approve or reject them here, everyone else follows their own #}
+      {% set cr_count = change_request_count() %}
+      <div class="nav-group">
+        <div class="nav-group-label">Approvals</div>
+        <a class="nav-with-count" href="{{ url_for('changes.requests') }}" {% if ep.startswith('changes.') %}aria-current="page"{% endif %}>
+          <span>Change requests</span>
+          {% if cr_count %}<span class="nav-count{{ ' nav-count-act' if cu.is_admin }}">{{ cr_count }}<span class="sr-only"> waiting{{ ' for your approval' if cu.is_admin }}</span></span>{% endif %}
+        </a>
+      </div>
       {# grouped by task: check the money, pay the vendors, keep the data up to date, run the app #}
       {% if cu.can('view_dashboard') or cu.can('view_report') or cu.can('view_trips') %}
       <div class="nav-group">
