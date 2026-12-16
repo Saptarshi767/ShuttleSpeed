@@ -13,8 +13,8 @@ from sqlalchemy import func
 
 from . import billing
 from .extensions import db
-from .models import (ExtraAmount, Payment, Trip, Vehicle, billable_statuses, get_rules, get_settings, local_now,
-                     local_today)
+from .models import (VENDOR_TYPES, ExtraAmount, Payment, Trip, Vehicle, billable_statuses, get_rules, get_settings,
+                     local_now, local_today, tds_rate)
 
 
 @dataclass
@@ -61,6 +61,12 @@ class VehicleSummary:
         return round(self.revenue - self.total, 2)
 
     @property
+    def vendor_type(self) -> str:
+        """The vendor type on the Vehicles page, which sets the TDS rate (Individual when not set)."""
+        vtype = self.vehicle.vendor_type if self.vehicle is not None else None
+        return vtype if vtype in VENDOR_TYPES else "INDIVIDUAL"
+
+    @property
     def vendor(self) -> str:
         """Vendor name from the Vehicles page; for a vehicle not set up there, the fleet partner
         its trips name in the trip file. Empty when neither is known."""
@@ -103,6 +109,7 @@ class Period:
     excluded: int = 0
     has_revenue: bool = False
     extras: list = field(default_factory=list)   # ExtraAmount rows of the vehicles shown
+    tds_rates: dict = field(default_factory=dict)   # vendor type -> TDS percent (Payment rules)
 
     @property
     def date_list(self) -> list[date]:
@@ -120,6 +127,29 @@ class Period:
     @property
     def margin(self) -> float:
         return round(self.totals.revenue - self.grand_total, 2)
+
+    def tds_for(self, s: VehicleSummary) -> float:
+        """TDS on one vehicle's total at its vendor's rate, rounded to the rupee, the way a payment
+        works it out (payments.settle): on the gross billing, days + extra amounts, before fines."""
+        return float(round(s.total * self.tds_rates.get(s.vendor_type, 0.0) / 100))
+
+    @property
+    def tds_total(self) -> float:
+        """TDS on every vehicle's total in these dates (Rishi, 16 Dec 2026: "show the amount - TDS")."""
+        return round(sum(self.tds_for(s) for s in self.vehicles), 2)
+
+    @property
+    def after_tds(self) -> float:
+        """The total payable less TDS. Fines are not in it: they come off each vehicle's next payment."""
+        return round(self.grand_total - self.tds_total, 2)
+
+    @property
+    def tds_note(self) -> str:
+        """The rates in words, e.g. "1% individual and proprietorship, 2% partnership"."""
+        by_rate: dict[float, list[str]] = defaultdict(list)
+        for key, label in VENDOR_TYPES.items():
+            by_rate[self.tds_rates.get(key, 0.0)].append(label.lower())
+        return ", ".join(f"{rate:g}% {' and '.join(names)}" for rate, names in sorted(by_rate.items()))
 
     @property
     def fixed_share(self) -> float:
@@ -166,7 +196,8 @@ def build_period(start: date, end: date, vehicle_query: str | None = None,
     settings = get_settings()
     rules = get_rules(settings)
     statuses = billable_statuses(settings)
-    period = Period(start=start, end=end, rules=rules)
+    period = Period(start=start, end=end, rules=rules,
+                    tds_rates={key: tds_rate(key, settings) for key in VENDOR_TYPES})
 
     vehicles = {v.number: v for v in Vehicle.query.all()}
     trips = (Trip.query.filter(Trip.trip_date >= start, Trip.trip_date <= end)

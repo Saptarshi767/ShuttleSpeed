@@ -35,7 +35,9 @@
   </form>
 
   <div class="inline-stats">
-    <span>Net payable <b>{{ money(period.grand_total) }}</b></span>
+    <span>Payable before TDS <b>{{ money(period.grand_total) }}</b></span>
+    <span>TDS <b>{{ money(period.tds_total) }}</b></span>
+    <span>Net payable after TDS <b>{{ money(period.after_tds) }}</b></span>
     <span>Fixed <b>{{ money(t.fixed) }}</b> <span class="muted">({{ period.fixed_share }}%)</span></span>
     <span>Capacity-wise <b>{{ money(t.capacity) }}</b></span>
     {% if period.extra_total %}<span>Extra amounts <b class="pos">{{ money(period.extra_total) }}</b></span>{% endif %}

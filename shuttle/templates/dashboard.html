@@ -26,8 +26,10 @@
 <section class="panel" aria-labelledby="net-label">
   <div class="summary">
     <div class="summary-lead">
-      <div class="label" id="net-label">Net payable to vehicles</div>
-      <div class="figure">{{ money(period.grand_total) }}</div>
+      {# after TDS (Rishi, 16 Dec 2026: "show the amount - TDS"); the ledger beside it shows both #}
+      <div class="label" id="net-label">Net payable to vehicles, after TDS</div>
+      <div class="figure">{{ money(period.after_tds) }}</div>
+      <p class="context net-split">{{ money(period.grand_total) }} payable less {{ money(period.tds_total) }} TDS.</p>
       <p class="context">{{ t.vehicles|length }} vehicles ran {{ t.trips|inr }} billable trips and carried {{ t.passengers|inr }} passengers.{% if period.excluded %} {{ period.excluded }} trip{{ 's' if period.excluded != 1 }} marked no payment.{% endif %}</p>
       <div class="actions">
         <a class="btn btn-primary" href="{{ url_for('main.payment_report', **range_args) }}">Open payment report</a>
@@ -38,9 +40,11 @@
       <div><dt>Fixed amounts<small>{{ mode_counts['FIXED_PAIR'] }} day{{ 's' if mode_counts['FIXED_PAIR'] != 1 }} first + last fixed{% if mode_counts['HALF_FIXED'] %}, {{ mode_counts['HALF_FIXED'] }} one trip fixed{% endif %}</small></dt><span class="leader"></span><dd>{{ money(t.fixed) }}</dd></div>
       <div><dt>Capacity-wise<small>Paid per passenger</small></dt><span class="leader"></span><dd>{{ money(t.capacity) }}</dd></div>
       {% if period.extra_total or current_user.can('view_extras') %}<div><dt>Extra amounts<small><a href="{{ url_for('extras.extras', show='all') }}">{% if period.extra_total %}{{ period.extras|length }} pending or paid with these dates{% else %}None pending{% endif %}</a></small></dt><span class="leader"></span><dd class="{{ 'pos' if period.extra_total }}">{{ money(period.extra_total) }}</dd></div>{% endif %}
-      <div class="total"><dt>Net payable</dt><span class="leader"></span><dd>{{ money(period.grand_total) }}</dd></div>
-      <div><dt>Paid to vendors<small><a href="{{ url_for('payments.history') }}">Payments and invoices</a></small></dt><span class="leader"></span><dd class="pos">{{ money(balance_total.paid) }}</dd></div>
-      <div><dt>Pending<small><a href="{{ url_for('fleet.vehicles', **range_args) }}">Pay from the vehicle list</a></small></dt><span class="leader"></span><dd>{{ money(balance_total.pending) }}</dd></div>
+      <div class="total"><dt>Payable before TDS</dt><span class="leader"></span><dd>{{ money(period.grand_total) }}</dd></div>
+      <div class="minus"><dt>Less TDS<small>At each vendor's rate: {{ period.tds_note }}</small></dt><span class="leader"></span><dd>- {{ money(period.tds_total) }}</dd></div>
+      <div class="total"><dt>Net payable after TDS<small>Fines, if any, come off when each vehicle is paid</small></dt><span class="leader"></span><dd>{{ money(period.after_tds) }}</dd></div>
+      <div><dt>Paid to vendors<small><a href="{{ url_for('payments.history') }}">Payments and invoices</a> · before TDS</small></dt><span class="leader"></span><dd class="pos">{{ money(balance_total.paid) }}</dd></div>
+      <div><dt>Pending<small><a href="{{ url_for('fleet.vehicles', **range_args) }}">Pay from the vehicle list</a> · before TDS</small></dt><span class="leader"></span><dd>{{ money(balance_total.pending) }}</dd></div>
       {% if period.has_revenue %}
       <div><dt>Revenue recorded<small>From the revenue upload</small></dt><span class="leader"></span><dd>{{ money(t.revenue) }}</dd></div>
       <div><dt>Margin<small>Revenue minus payout</small></dt><span class="leader"></span><dd class="{{ 'pos' if period.margin >= 0 else 'neg' }}">{{ '−' if period.margin < 0 }}{{ money(period.margin|abs) }}</dd></div>

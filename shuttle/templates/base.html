@@ -103,6 +103,14 @@
         {% if self.lede()|trim %}<p class="lede">{% block lede %}{% endblock %}</p>{% endif %}
       </div>
       {% if self.actions()|trim %}<div class="page-actions">{% block actions %}{% endblock %}</div>{% endif %}
+      {# time left before the idle sign-out (session_timeout.py); app.js counts it down and starts it
+         again after each page or save. Rishi, 16 Dec 2026: show the time before the sign-out #}
+      {% if current_user.is_authenticated %}
+      <p class="idle-clock no-print" data-idle-clock title="You are signed out after {{ session_timeout_minutes() }} minutes without activity. Opening a page or saving starts it again.">
+        {{ icon("clock", 16) }}<span class="idle-clock-label">Sign-out in</span>
+        <b data-idle-clock-left>{{ session_timeout_minutes() }}:00</b>
+      </p>
+      {% endif %}
       {% include "_notifications.html" %}
     </header>
     <main class="content" id="content" tabindex="-1">
@@ -112,13 +120,18 @@
   </div>
 </div>
 {# session timeout (session_timeout.py): app.js shows this before the sign-out #}
+{# a popup in the middle of the screen that the page waits behind (Rishi: "popup that we are logout,
+   if you want to continue please press Yes / Continue") #}
 {% if current_user.is_authenticated %}
-<div class="idle-warn no-print" role="alertdialog" aria-labelledby="idle-h" aria-describedby="idle-p" hidden
+<div class="idle-warn no-print" hidden
      data-session-timeout="{{ session_timeout_minutes() * 60 }}" data-status-url="{{ url_for('session_status') }}"
      data-keep-url="{{ url_for('session_keep_alive') }}" data-csrf="{{ csrf_token() }}">
-  <h2 id="idle-h">Still there?</h2>
-  <p id="idle-p">You'll be signed out in <b data-idle-left>2:00</b> because there has been no activity.</p>
-  <button class="btn btn-primary btn-sm" type="button" data-idle-stay>Stay signed in</button>
+  <div class="idle-box" role="alertdialog" aria-modal="true" aria-labelledby="idle-h" aria-describedby="idle-p">
+    <h2 id="idle-h">You are about to be signed out</h2>
+    <p id="idle-p">There has been no activity for almost {{ session_timeout_minutes() }} minutes, so you will be signed out in <b data-idle-left>2:00</b>.</p>
+    <p class="idle-ask">Do you want to continue?</p>
+    <button class="btn btn-primary" type="button" data-idle-stay>Yes, continue</button>
+  </div>
 </div>
 {% endif %}
 {% endblock %}

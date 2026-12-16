@@ -647,14 +647,26 @@ a.tag-link:hover { text-decoration: underline; }
 .pay-mode-opt:hover { border-color: var(--ink-2); }
 .pay-mode-opt[aria-current="true"] { border: 2px solid var(--brand); background: var(--brand-tint); padding: calc(var(--s3) - 1px) calc(var(--s4) - 1px); }
 @media (max-width: 720px) { .pay-mode { grid-template-columns: minmax(0, 1fr); } }
-/* session timeout warning (base.html, app.js) */
-.idle-warn { position: fixed; right: var(--s5); bottom: var(--s5); z-index: 60; width: min(360px, calc(100vw - 32px));
-  display: grid; gap: var(--s2); justify-items: start; padding: var(--s4); background: var(--sheet);
-  border: 1px solid var(--rule-strong); border-left: 4px solid var(--brand); border-radius: var(--r); box-shadow: var(--overlay); }
+/* session timeout (base.html, app.js): the time left sits beside the bell; 2 minutes before the end a
+   popup in the middle of the screen asks whether to continue, and the page waits behind it */
+.idle-clock { position: absolute; top: 34px; right: calc(var(--s6) + 36px); z-index: 30; display: flex; align-items: center; gap: 5px;
+  margin: 0; font-size: var(--text-sm); font-weight: 600; color: var(--muted); white-space: nowrap; cursor: default; }
+.idle-clock b { color: var(--ink-2); font-variant-numeric: tabular-nums; min-width: 4ch; }
+.idle-clock.is-low, .idle-clock.is-low b { color: var(--danger); }
+.idle-warn { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; padding: var(--s4);
+  background: rgba(18, 26, 46, .45); }
 .idle-warn[hidden] { display: none; }
-.idle-warn h2 { margin: 0; font-size: 15px; }
-.idle-warn p { margin: 0; font-size: var(--text-sm); color: var(--ink-2); }
-.idle-warn b { font-variant-numeric: tabular-nums; color: var(--ink); }
+.idle-box { width: min(420px, 100%); display: grid; gap: var(--s3); justify-items: start; padding: var(--s5);
+  background: var(--sheet); border-radius: var(--r-lg); box-shadow: var(--overlay); }
+.idle-box h2 { margin: 0; font-size: 18px; }
+.idle-box p { margin: 0; color: var(--ink-2); }
+.idle-box b { font-variant-numeric: tabular-nums; color: var(--ink); }
+.idle-box .idle-ask { color: var(--ink); font-weight: 600; }
+.idle-box .btn { margin-top: var(--s1); min-width: 160px; }
+@media (prefers-reduced-motion: no-preference) {
+  .idle-warn:not([hidden]) .idle-box { animation: idle-in .16s ease-out; }
+  @keyframes idle-in { from { opacity: 0; transform: translateY(6px); } }
+}
 .print-title { margin: 0; padding: var(--s3) var(--s5) 0; font-size: 16px; }
 @media print { .print-only { display: block; } }
 .ledger .pos { color: var(--brand); }
@@ -727,6 +739,8 @@ a.tag-link:hover { text-decoration: underline; }
    Pinned to the corner, with room kept free beside the title and actions, so it stays put
    however the page head wraps. The count is red (danger) because each entry needs action. */
 .page-head { position: relative; padding-right: calc(var(--s6) + 44px); }
+/* signed in, the sign-out clock sits left of the bell: keep room for it too */
+.page-head:has(.idle-clock) { padding-right: calc(var(--s6) + 44px + 140px); }
 .notify { position: absolute; top: 26px; right: calc(var(--s6) - 8px); z-index: 30; }
 .notify > summary { position: relative; list-style: none; }
 .notify > summary::-webkit-details-marker { display: none; }
@@ -751,7 +765,12 @@ a.tag-link:hover { text-decoration: underline; }
 .filter-note { padding: var(--s2) var(--s5) var(--s3); border-bottom: 1px solid var(--rule); font-size: var(--text-sm); color: var(--muted); }
 @media (max-width: 860px) {
   .page-head { padding-right: calc(var(--s4) + 40px); }
+  /* the clock shares the first row with the menu button and title; the date range wraps below it */
+  .page-head:has(.idle-clock) { padding-right: calc(var(--s4) + 40px); }
+  .page-head:has(.idle-clock) .page-title { padding-right: 72px; }
   .notify { top: var(--s4); right: calc(var(--s4) - 8px); }
+  .idle-clock { top: calc(var(--s4) + 8px); right: calc(var(--s4) + 32px); }
+  .idle-clock-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .notify-panel { max-height: calc(100vh - 72px); max-height: calc(100dvh - 72px); }
   .filter-note { padding-left: var(--s4); padding-right: var(--s4); }
 }
