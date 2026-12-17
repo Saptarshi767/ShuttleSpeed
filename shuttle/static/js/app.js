@@ -296,19 +296,24 @@
 
   // ---- session timeout: count down, ask "continue?" before the sign-out, then go to the sign-in page ----
   // The server signs an idle session out (session_timeout.py); this shows the time left in the page head,
-  // opens a popup 2 minutes before the end ("Yes, continue" keeps the session) and moves the page on, so a
-  // page left open does not stay on screen. /session/status does not count as activity; it also tells
-  // how long is really left when another tab was used meanwhile.
+  // opens a popup data-session-warn seconds before the end ("Yes, continue" keeps the session) and moves
+  // the page on, so a page left open does not stay on screen. /session/status does not count as activity;
+  // it also tells how long is really left when another tab was used meanwhile.
+  // While the popup is open the countdown is also in the tab title, so it shows in the tab strip and the
+  // taskbar when another tab or program is in front. A tab the browser put to sleep, or a computer that
+  // was locked, runs its timers late: the time is checked against the clock every second and asked again
+  // as soon as the tab is shown, so coming back shows the popup (or the sign-in page) at once.
   var idle = document.querySelector("[data-session-timeout]");
   if (idle && window.fetch) {
     var idleTimeout = Number(idle.getAttribute("data-session-timeout")) * 1000;
-    var warnBefore = Math.min(120000, Math.floor(idleTimeout / 3));
+    var warnBefore = Number(idle.getAttribute("data-session-warn")) * 1000 || Math.min(300000, Math.floor(idleTimeout / 3));
     var idleLeft = idle.querySelector("[data-idle-left]");
     var stayBtn = idle.querySelector("[data-idle-stay]");
     var idleClock = document.querySelector("[data-idle-clock]");
     var idleClockLeft = idleClock && idleClock.querySelector("[data-idle-clock-left]");
     var shell = document.querySelector(".shell");
-    var idleTimer = null, idleEndsAt = Date.now() + idleTimeout, idleFocus = null;
+    var pageTitle = document.title;
+    var idleTimer = null, idleEndsAt = Date.now() + idleTimeout, idleFocus = null, idleAsked = 0;
     var here = function () { return "?page=" + encodeURIComponent(location.pathname + location.search); };
     var clock = function (ms) {
       var s = Math.max(0, Math.ceil(ms / 1000));
@@ -320,7 +325,12 @@
         idleClockLeft.textContent = clock(left);
         idleClock.classList.toggle("is-low", left <= 5 * 60000);   // the last 5 minutes stand out
       }
-      if (!idle.hidden) idleLeft.textContent = clock(left);
+      if (!idle.hidden) {
+        idleLeft.textContent = clock(left);
+        document.title = "Signing out in " + clock(left) + " \u00b7 " + pageTitle;
+      }
+      // the warning or the end is due by the clock, but its timer has not run (sleeping tab, locked computer)
+      if ((idle.hidden && left <= warnBefore) || left <= 0) checkIdle();
     };
     var openIdle = function () {   // the page waits behind the popup until it is answered
       if (!idle.hidden) return;
@@ -332,6 +342,7 @@
     var closeIdle = function () {
       if (idle.hidden) return;
       idle.hidden = true;
+      document.title = pageTitle;
       if (shell) shell.inert = false;
       if (idleFocus && idleFocus.focus) idleFocus.focus();
     };
@@ -353,10 +364,16 @@
     };
     var retry = function () { clearTimeout(idleTimer); idleTimer = setTimeout(checkIdle, 30000); };
     var checkIdle = function () {
+      if (Date.now() - idleAsked < 5000) return;   // asked a moment ago (the clock check runs every second)
+      idleAsked = Date.now();
       fetch(idle.getAttribute("data-status-url") + here(),
             { credentials: "same-origin", headers: { Accept: "application/json" } })
         .then(function (r) { return r.json(); }).then(answer).catch(retry);
     };
+    // back to this tab (or this window, or the computer unlocked): ask how long is really left
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) checkIdle(); });
+    window.addEventListener("focus", checkIdle);
+    window.addEventListener("pageshow", function (e) { if (e.persisted) checkIdle(); });
     stayBtn.addEventListener("click", function () {
       fetch(idle.getAttribute("data-keep-url") + here(), {
         method: "POST", credentials: "same-origin",

@@ -123,12 +123,14 @@
 {# a popup in the middle of the screen that the page waits behind (Rishi: "popup that we are logout,
    if you want to continue please press Yes / Continue") #}
 {% if current_user.is_authenticated %}
+{% set idle_warn = session_warning_seconds() %}
 <div class="idle-warn no-print" hidden
-     data-session-timeout="{{ session_timeout_minutes() * 60 }}" data-status-url="{{ url_for('session_status') }}"
+     data-session-timeout="{{ session_timeout_minutes() * 60 }}" data-session-warn="{{ idle_warn }}"
+     data-status-url="{{ url_for('session_status') }}"
      data-keep-url="{{ url_for('session_keep_alive') }}" data-csrf="{{ csrf_token() }}">
   <div class="idle-box" role="alertdialog" aria-modal="true" aria-labelledby="idle-h" aria-describedby="idle-p">
     <h2 id="idle-h">You are about to be signed out</h2>
-    <p id="idle-p">There has been no activity for almost {{ session_timeout_minutes() }} minutes, so you will be signed out in <b data-idle-left>2:00</b>.</p>
+    <p id="idle-p">There has been no activity for over {{ (session_timeout_minutes() * 60 - idle_warn) // 60 }} minutes, so you will be signed out in <b data-idle-left>{{ idle_warn // 60 }}:{{ '%02d'|format(idle_warn % 60) }}</b>.</p>
     <p class="idle-ask">Do you want to continue?</p>
     <button class="btn btn-primary" type="button" data-idle-stay>Yes, continue</button>
   </div>

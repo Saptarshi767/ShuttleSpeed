@@ -3,9 +3,12 @@
 * Activity is any page or form request. The time of the last one is kept in the signed session
   cookie as "_seen". A request that comes later than the timeout (Payment rules > Sign-in, default
   30 minutes) signs the user out and sends them to the sign-in page, which says why.
-* Signed-in pages carry the timeout (base.html, data-session-timeout). app.js warns before the end
-  with a "Stay signed in" button. When the time is up it asks /session/status, which does not count
-  as activity, and goes to the sign-in page, so a page left open on a screen does not stay readable.
+* Signed-in pages carry the timeout (base.html, data-session-timeout). app.js shows the time left
+  beside the bell and, warning_seconds() before the end, a popup asking "Do you want to continue?"
+  (the countdown also goes in the tab title, so it shows from another tab). When the time is up it
+  asks /session/status, which does not count as activity, and goes to the sign-in page, so a page
+  left open on a screen does not stay readable. It asks again when the tab is shown again, because a
+  sleeping tab or a locked computer runs its timers late.
   Another tab in use keeps the session alive: the status answer then says how long is really left.
 * There is no "keep me signed in" any more: a remember-me cookie would sign the user back in after
   the timeout. A session restored from an older remember-me cookie is signed out, and the cookie deleted.
@@ -35,6 +38,16 @@ def timeout_minutes() -> int:
     except (TypeError, ValueError):
         minutes = DEFAULT_MINUTES
     return max(MIN_MINUTES, min(MAX_MINUTES, minutes))
+
+
+WARN_MAX_SECONDS = 5 * 60
+
+
+def warning_seconds(minutes: int | None = None) -> int:
+    """How long before the sign-out the "Do you want to continue?" popup opens: 5 minutes, or a
+    third of a short timeout. (2 minutes was too short to be seen from another tab or program.)"""
+    total = (minutes or timeout_minutes()) * 60
+    return min(WARN_MAX_SECONDS, total // 3)
 
 
 def mark_active() -> None:
@@ -89,3 +102,4 @@ def init_app(app) -> None:
         return jsonify(expired=False, remaining=timeout_minutes() * 60)   # this request was the activity
 
     app.jinja_env.globals["session_timeout_minutes"] = timeout_minutes
+    app.jinja_env.globals["session_warning_seconds"] = warning_seconds
