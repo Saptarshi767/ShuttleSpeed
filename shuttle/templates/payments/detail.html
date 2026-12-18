@@ -26,6 +26,7 @@
     </dl>
     <dl class="terms">
       <dt>Paid on</dt><dd>{{ p.paid_on.strftime('%d %b %Y') }}</dd>
+      <dt>Payment mode</dt><dd>{{ p.payment_mode_label or '—' }}</dd>
       <dt>Reference</dt><dd>{{ p.reference or '—' }}</dd>
       <dt>Recorded by</dt><dd>{{ p.paid_by.name if p.paid_by else '—' }}</dd>
       <dt>Invoice email</dt><dd>

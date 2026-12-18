@@ -169,7 +169,7 @@ def settle(billing_total: float, fines: list[Fine], vendor_type: str | None,
 
 def record_payment(number: str, start: date, end: date, paid_on: date, reference: str | None,
                    note: str | None, user_id: int | None, fine_ids: list[int] | None = None,
-                   extras_only: bool = False) -> Payment:
+                   extras_only: bool = False, payment_mode: str | None = None) -> Payment:
     """Pay the pending days of `number` between start and end, plus ALL its pending extra amounts
     (whatever their date). `extras_only` pays just the extra amounts and leaves the days pending,
     e.g. when the days are already paid or will be paid later. `fine_ids` are the outstanding fines
@@ -195,6 +195,7 @@ def record_payment(number: str, start: date, end: date, paid_on: date, reference
         route_name=vehicle.route_name if vehicle else None,
         period_start=min(covered), period_end=max(covered),
         paid_on=paid_on, reference=reference or None, note=note or None, paid_by_id=user_id,
+        payment_mode=payment_mode or None,
     )
     for calc in lines:
         payment.days.append(PaymentDay(
@@ -349,6 +350,7 @@ def invoice_pdf(payment: Payment) -> bytes:
     y2 = block(110, "Payment", [("Invoice no.", payment.invoice_no),
                                 ("Period", f"{payment.period_start:%d %b %Y} to {payment.period_end:%d %b %Y}"),
                                 ("Paid on", f"{payment.paid_on:%d %b %Y}"),
+                                ("Payment mode", payment.payment_mode_label or None),
                                 ("Reference", payment.reference)])
     pdf.set_y(max(y1, y2) + 6)
 

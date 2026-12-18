@@ -25,8 +25,12 @@ def _context() -> dict:
             logo = url_for("static", filename="img/logo-wordmark.png", _external=True)
         except Exception:  # pragma: no cover - url building outside a normal request
             logo = None
+    from . import banner
     return {"company": s.get("company_name") or "ShuttleSpeed", "billing_email": (s.get("billing_email") or "").strip(),
-            "logo_url": logo}
+            "logo_url": logo,
+            # linked under the banner: a picture in an email cannot be clicked
+            "socials": banner.socials(s), "website": (s.get("website") or "").strip(),
+            "website_url": banner.website_url(s)}
 
 
 def _headers(msg: EmailMessage, sender: str, to_name: str | None, to_email: str, cc: str | None,
@@ -63,7 +67,11 @@ def billing_subject(payment: Payment) -> str:
 
 
 def billing_message(payment: Payment, sender: str, cc: str | None) -> EmailMessage:
-    ctx = {**_context(), "p": payment}
+    from . import banner, format_inr
+    ctx = {**_context(), "p": payment, "banner_url": banner.payment_url(payment),
+           "banner_alt": (f"Payment sent: \u20b9{format_inr(payment.amount, 2)} paid to "
+                          f"{payment.vendor_name or payment.vehicle_number} for {payment.vehicle_number}, "
+                          f"{payment.period_start:%d %b} to {payment.period_end:%d %b %Y}, invoice {payment.invoice_no}")}
     msg = EmailMessage()
     msg["Subject"] = billing_subject(payment)
     _headers(msg, sender, payment.vendor_name, payment.vendor_email, cc, ctx["billing_email"])
@@ -78,10 +86,15 @@ def fine_subject(fine: Fine) -> str:
 
 
 def fine_message(fine: Fine, vehicle: Vehicle | None, sender: str, cc: str | None) -> EmailMessage:
+    from . import banner, format_inr
+    from .models import local_today
     from .payments import outstanding_fines
     pending = outstanding_fines(fine.vehicle_number)
-    ctx = {**_context(), "f": fine, "vehicle": vehicle, "pending": pending,
-           "pending_total": round(sum(x.amount for x in pending), 2)}
+    pending_total = round(sum(x.amount for x in pending), 2)
+    ctx = {**_context(), "f": fine, "vehicle": vehicle, "pending": pending, "pending_total": pending_total,
+           "banner_url": banner.fine_url(fine, len(pending), pending_total, local_today()),
+           "banner_alt": (f"Fine imposed: \u20b9{format_inr(fine.amount, 2)} on {fine.vehicle_number} ({fine.reason}), "
+                          "to be deducted from the next payment")}
     msg = EmailMessage()
     msg["Subject"] = fine_subject(fine)
     _headers(msg, sender, vehicle.fleet_partner if vehicle else None, vehicle.vendor_email, cc, ctx["billing_email"])

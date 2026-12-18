@@ -22,10 +22,15 @@ FINES DEDUCTED
 {% for f in p.fines %}  {{ f.fine_date.strftime('%d %b %Y') }}  {{ f.reason }}{% if f.note %} ({{ f.note }}){% endif %}  - Rs. {{ f.amount|inr(2) }}
 {% endfor %}{% endif %}
 Paid on: {{ p.paid_on.strftime('%d %b %Y') }}
-{% if p.reference %}Payment reference: {{ p.reference }}
+{% if p.payment_mode %}Payment mode: {{ p.payment_mode_label }}
+{% endif %}{% if p.reference %}Payment reference: {{ p.reference }}
 {% endif %}{% if p.note %}Note: {{ p.note }}
 {% endif %}
 Regards,
 {{ company }} accounts
 {% if billing_email %}Billing queries: {{ billing_email }} (or reply to this email)
+{% endif %}{% if socials %}
+Follow us:
+{% for kind, label, url in socials %}  {{ label }}: {{ url }}
+{% endfor %}{% endif %}{% if website %}Website: {{ website_url }}
 {% endif %}

@@ -3,6 +3,8 @@ Flask-SQLAlchemy==3.1.1
 Flask-Login==0.6.3
 openpyxl==3.1.5
 fpdf2==2.9.0
+# draws the banner at the top of vendor emails (shuttle/banner.py); fpdf2 needs it too
+Pillow==13.0.0
 # Postgres (Supabase / Render Postgres). Not needed for the default SQLite database.
 psycopg[binary]==3.3.9
 # Production web server: gunicorn on Linux/macOS hosts, waitress on Windows

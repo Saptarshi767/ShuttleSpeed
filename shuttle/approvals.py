@@ -34,7 +34,7 @@ from contextlib import contextmanager
 from datetime import date, datetime, time
 from urllib.parse import urlparse
 
-from flask import current_app, flash, g, redirect, request, session, url_for
+from flask import current_app, flash, g, has_request_context, redirect, request, session, url_for
 from flask.globals import request_ctx
 from flask.signals import message_flashed
 from flask_login import current_user
@@ -106,7 +106,7 @@ COLUMN_LABELS = {
     "driver_name": "Driver", "route_code": "Route code", "revenue": "Revenue", "amount": "Amount",
     "reason": "Reason", "note": "Details", "fine_date": "Fine date", "extra_date": "Date",
     "invoice_no": "Invoice", "period_start": "From", "period_end": "To", "paid_on": "Paid on",
-    "reference": "Payment reference", "gross_amount": "Gross billing", "fine_amount": "Fines",
+    "reference": "Payment reference", "payment_mode": "Payment mode", "gross_amount": "Gross billing", "fine_amount": "Fines",
     "tds_amount": "TDS", "tds_rate": "TDS rate", "extra_amount": "Extra amounts", "email_status": "Invoice email",
     "cancel_reason": "Cancel reason", "void_reason": "Void reason", "value": "Value", "default_amount": "Usual amount",
     "name": "Name", "code": "Code",
@@ -125,6 +125,8 @@ SETTING_LABELS = {
     "tds_partnership": "TDS for partnerships", "tds_proprietorship": "TDS for proprietorships",
     "billing_email": "Billing email", "invoice_sender": "Send invoices from", "company_name": "Company name",
     "session_timeout_minutes": "Sign out after (minutes)",
+    "youtube_url": "YouTube page", "facebook_url": "Facebook page", "instagram_url": "Instagram page",
+    "website": "Website on email banners",
 }
 
 
@@ -519,7 +521,10 @@ def apply(req) -> tuple[bool, list[str]]:
     view = app.view_functions.get(endpoint)
     if view is None:
         return False, ["This kind of change no longer exists in the app."]
-    with app.app_context(), app.test_request_context(path, method=method, query_string=query_string, data=data):
+    # on the approver's address, so links built on the way (e.g. the email banner) point at this site
+    base_url = request.host_url if has_request_context() else None
+    with app.app_context(), app.test_request_context(path, base_url=base_url, method=method,
+                                                     query_string=query_string, data=data):
         user = db.session.get(User, user_id) if user_id else None
         if user is None or not user.active:
             return False, ["The user who sent it no longer has an active account."]

@@ -82,6 +82,19 @@ def _validate_settings(form) -> tuple[dict, list[str]]:
         errors.append("Enter a valid billing email address, or leave it empty.")
     else:
         values["billing_email"] = billing_email
+    # the social pages and website on the banner of vendor emails (banner.py); blank leaves one off
+    for key, label in (("youtube_url", "YouTube page"), ("facebook_url", "Facebook page"),
+                       ("instagram_url", "Instagram page")):
+        address = (form.get(key) or "").strip()
+        if address and (not address.lower().startswith(("https://", "http://")) or " " in address or len(address) > 200):
+            errors.append(f"{label}: paste the full address of the page, starting with https://.")
+        else:
+            values[key] = address
+    website = (form.get("website") or "").strip()
+    if len(website) > 60 or " " in website:
+        errors.append("Website on the email banner: one address without spaces, e.g. www.shuttlespeed.com.")
+    else:
+        values["website"] = website
     sender_raw = (form.get("invoice_sender") or "").strip()
     sender = normalize_email(sender_raw) if sender_raw else ""
     if sender_raw and not sender:

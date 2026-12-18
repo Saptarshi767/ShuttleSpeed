@@ -11,7 +11,7 @@ from .. import billing
 from .. import payments as pay
 from ..extensions import db
 from ..importers import clean_vehicle, to_date
-from ..models import Payment, audit, local_today, vendor_names, vendor_vehicles
+from ..models import PAYMENT_MODES, Payment, audit, local_today, vendor_names, vendor_vehicles
 from ..reports import resolve_range
 from ..security import admin_required
 
@@ -93,14 +93,18 @@ def new():
         paid_on = to_date(request.form.get("paid_on")) or local_today()
         reference = (request.form.get("reference") or "").strip()[:80]
         note = (request.form.get("note") or "").strip()[:1000]
+        # the Pay page always sends it (blank until chosen); a request without the field records none
+        payment_mode = request.form.get("payment_mode")
         errors = []
         if paid_on > local_today():
             errors.append("The payment date cannot be in the future.")
+        if payment_mode is not None and payment_mode not in PAYMENT_MODES:
+            errors.append("Choose the payment mode: NEFT, RTGS, IMPS, UPI, cheque or cash.")
         fine_ids = [int(i) for i in request.form.getlist("fine_ids") if i.isdigit()]
         if not errors:
             try:
                 payment = pay.record_payment(number, start, end, paid_on, reference, note, current_user.id,
-                                             fine_ids=fine_ids, extras_only=extras_only)
+                                             fine_ids=fine_ids, extras_only=extras_only, payment_mode=payment_mode)
             except pay.PaymentError as exc:
                 db.session.rollback()
                 flash(str(exc), "error")
@@ -137,11 +141,18 @@ def new():
     no_count = []
     if period.rules.basis == billing.BASIS_PAID_PASSENGERS:
         no_count = [t for c in lines for t in c.trips if not t.excluded and t.paid_passengers is None]
+    # payment mode: as just sent, else how this vehicle was paid last time, else not chosen yet
+    mode = request.form.get("payment_mode") if request.method == "POST" else None
+    if mode is None:
+        last = (Payment.query.filter(Payment.vehicle_number == number, Payment.payment_mode.isnot(None))
+                .order_by(Payment.paid_on.desc(), Payment.id.desc()).first())
+        mode = last.payment_mode if last else ""
     return render_template("payments/new.html", number=number, period=period, vehicle=vehicle, lines=lines,
                            total=settlement.gross, s=settlement, mail=pay.mail_status(),
                            today=local_today(), no_count=no_count,
                            no_count_days=sorted({t.trip_date for t in no_count}),
-                           extras_only=extras_only, days_pending=days_pending, days_total=days_total)
+                           extras_only=extras_only, days_pending=days_pending, days_total=days_total,
+                           payment_modes=PAYMENT_MODES, payment_mode=mode)
 
 
 @bp.route("/payments/<int:payment_id>")

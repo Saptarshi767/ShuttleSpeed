@@ -59,7 +59,7 @@
 
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:8px;background:#f8f9fc;border:1px solid #e0e4ed;border-radius:6px">
   <tr><td style="padding:12px 14px;font-size:14px;line-height:1.6">
-    <b>Paid on:</b> {{ p.paid_on.strftime('%d %b %Y') }}{% if p.reference %}<br><b>Payment reference:</b> {{ p.reference }}{% endif %}
+    <b>Paid on:</b> {{ p.paid_on.strftime('%d %b %Y') }}{% if p.payment_mode %}<br><b>Payment mode:</b> {{ p.payment_mode_label }}{% endif %}{% if p.reference %}<br><b>Payment reference:</b> {{ p.reference }}{% endif %}
     {% if p.note %}<br><b>Note:</b> {{ p.note }}{% endif %}
   </td></tr>
 </table>

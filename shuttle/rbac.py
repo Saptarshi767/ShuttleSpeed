@@ -107,7 +107,9 @@ SENSITIVE = {"admin.data_tools", "admin.data_backup", "admin.data_delete"}
 OPEN = {"static", "healthz", "auth.setup", "auth.login", "auth.code_login", "auth.forgot", "auth.reset",
         "auth.change_password", "auth.logout", "auth.account", "session_status", "session_keep_alive",
         # everyone sees their own change requests (administrators see all), and can withdraw their own
-        "changes.requests", "changes.withdraw", "changes.file"}
+        "changes.requests", "changes.withdraw", "changes.file",
+        # the banner picture in vendor emails: opened by the vendor's mail program, signed address (banner.py)
+        "email_banner"}
 
 # where to land after signing in, first allowed wins
 HOME_ORDER = [("view_dashboard", "main.dashboard"), ("view_report", "main.payment_report"),

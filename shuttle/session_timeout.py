@@ -23,7 +23,7 @@ from flask_login import current_user, logout_user
 DEFAULT_MINUTES = 30
 MIN_MINUTES, MAX_MINUTES = 5, 480
 STATUS, KEEP_ALIVE = "session_status", "session_keep_alive"   # app-level endpoints, answered on any host
-SKIP = {"static", "healthz"}
+SKIP = {"static", "healthz", "email_banner"}   # an email picture opening is not activity
 
 
 def _now() -> float:

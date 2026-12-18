@@ -284,6 +284,8 @@ def load_user(raw_id: str):
 
 
 VENDOR_TYPES = {"INDIVIDUAL": "Individual", "PARTNERSHIP": "Partnership", "PROPRIETORSHIP": "Proprietorship"}
+# how a payment was made (Pay page), shown on the invoice, the billing email and its banner
+PAYMENT_MODES = {"NEFT": "NEFT", "RTGS": "RTGS", "IMPS": "IMPS", "UPI": "UPI", "CHEQUE": "Cheque", "CASH": "Cash"}
 TDS_SETTING = {"INDIVIDUAL": "tds_individual", "PARTNERSHIP": "tds_partnership", "PROPRIETORSHIP": "tds_proprietorship"}
 
 
@@ -551,6 +553,7 @@ class Payment(db.Model):
     tds_amount = db.Column(db.Float, nullable=False, default=0.0)
     amount = db.Column(db.Float, nullable=False, default=0.0)
     paid_on = db.Column(db.Date, nullable=False)
+    payment_mode = db.Column(db.String(20), nullable=True)   # PAYMENT_MODES key; None on older payments
     reference = db.Column(db.String(80), nullable=True)
     note = db.Column(db.Text, nullable=True)
     paid_by_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=True)
@@ -582,6 +585,10 @@ class Payment(db.Model):
     @property
     def vendor_type_label(self) -> str:
         return VENDOR_TYPES.get(self.vendor_type or "", self.vendor_type or "")
+
+    @property
+    def payment_mode_label(self) -> str:
+        return PAYMENT_MODES.get(self.payment_mode or "", self.payment_mode or "")
 
     @property
     def deductions(self) -> float:
@@ -635,7 +642,8 @@ def upgrade_schema() -> None:
         "users": (("must_change_password", "BOOLEAN NOT NULL DEFAULT FALSE"),),
         "payments": (("gross_amount", "FLOAT"), ("fine_amount", "FLOAT NOT NULL DEFAULT 0"),
                      ("vendor_type", "VARCHAR(20)"), ("tds_rate", "FLOAT NOT NULL DEFAULT 0"),
-                     ("tds_amount", "FLOAT NOT NULL DEFAULT 0"), ("extra_amount", "FLOAT NOT NULL DEFAULT 0")),
+                     ("tds_amount", "FLOAT NOT NULL DEFAULT 0"), ("extra_amount", "FLOAT NOT NULL DEFAULT 0"),
+                     ("payment_mode", "VARCHAR(20)")),
         "trips": (("pay_rule", "VARCHAR(20)"), ("rule_note", "VARCHAR(200)")),
     }
     with db.engine.begin() as conn:
@@ -670,6 +678,11 @@ DEFAULT_SETTINGS = {
     "billing_email": "",
     # From address of vendor emails (invoices, fine notices); blank = the mail settings' sender
     "invoice_sender": "",
+    # bottom line of the banner at the top of vendor emails (banner.py), linked under it in the email
+    "youtube_url": "https://www.youtube.com/@shuttlespeed-k7o",
+    "facebook_url": "https://www.facebook.com/people/Shuttle-Speed/61578917690628/",
+    "instagram_url": "https://www.instagram.com/shuttlespeed2026/",
+    "website": "www.shuttlespeed.com",
     # sign a user out after this many minutes without activity (session_timeout.py)
     "session_timeout_minutes": "30",
 }

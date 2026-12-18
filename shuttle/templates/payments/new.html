@@ -104,7 +104,12 @@
       {% if vehicle and not has_email %}<p class="small-note"><a href="{{ url_for('fleet.vehicle_edit', vehicle_id=vehicle.id) }}">Add the vendor email</a> to send the invoice. You can still record the payment now and email it later.</p>{% endif %}
       <div class="fields pay-fields">
         <div class="field"><label for="paid_on">Paid on</label><input class="input" id="paid_on" name="paid_on" type="date" value="{{ today.isoformat() }}" max="{{ today.isoformat() }}" required></div>
-        <div class="field"><label for="reference">Payment reference</label><input class="input" id="reference" name="reference" maxlength="80" placeholder="UTR or cheque number" autocomplete="off"></div>
+        <div class="field"><label for="payment_mode">Payment mode</label>
+          <select class="input" id="payment_mode" name="payment_mode" required>
+            <option value="" {{ 'selected' if not payment_mode }}>Choose…</option>
+            {% for key, label in payment_modes.items() %}<option value="{{ key }}" {{ 'selected' if payment_mode == key }}>{{ label }}</option>{% endfor %}
+          </select></div>
+        <div class="field wide"><label for="reference">Payment reference</label><input class="input" id="reference" name="reference" maxlength="80" placeholder="UTR or cheque number" autocomplete="off"></div>
         <div class="field wide"><label for="note">Note on the invoice</label><textarea class="input" id="note" name="note" maxlength="1000" placeholder="Optional"></textarea></div>
         <div class="field wide">
           <label class="check"><input type="checkbox" name="send_email" value="1" {{ 'checked' if has_email else 'disabled' }}> Email the billing email and invoice PDF to the vendor</label>

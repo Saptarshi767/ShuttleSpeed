@@ -17,4 +17,8 @@ If you think this fine is wrong, reply to this email with the details before the
 Regards,
 {{ company }} accounts
 {% if billing_email %}Billing queries: {{ billing_email }} (or reply to this email)
+{% endif %}{% if socials %}
+Follow us:
+{% for kind, label, url in socials %}  {{ label }}: {{ url }}
+{% endfor %}{% endif %}{% if website %}Website: {{ website_url }}
 {% endif %}
