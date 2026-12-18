@@ -1,0 +1,14 @@
+{% from "emails/_frame.html" import frame, row with context %}
+{% call frame("Test email", "A test from " ~ company ~ " accounts: vendor emails are sent from " ~ sender) %}
+<p style="margin:0 0 12px;font-size:15px">Hello,</p>
+<p style="margin:0 0 14px;font-size:15px;line-height:1.55">This is a test from {{ company }} accounts. Invoices and fine notices to vendors are sent from <b>{{ sender }}</b>. If this arrived, vendors will get their emails from that address.</p>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:8px;background:#f8f9fc;border:1px solid #e0e4ed;border-radius:6px">
+  <tr><td style="padding:12px 14px;font-size:14px;line-height:1.6">
+    The picture at the top is the banner every billing email starts with.
+    {% if latest %}It shows your latest payment, <b>{{ latest.invoice_no }}</b>, as {{ latest.vendor_name or latest.vehicle_number }} saw it.
+    {% else %}It shows example details until the first payment is made.{% endif %}
+    Fine notices start with a red "Fine imposed" one. The links under it come from Payment rules.
+  </td></tr>
+</table>
+{% if billing_email %}<p style="margin:10px 0 0;font-size:13px;color:#5c6477">Vendor replies go to {{ billing_email }}.</p>{% endif %}
+{% endcall %}

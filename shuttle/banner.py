@@ -491,6 +491,24 @@ def payment_url(payment) -> str | None:
     return _url(["p", payment.id])
 
 
+def sample_payment():
+    """Made-up details for the test email's banner before any payment is made."""
+    from datetime import timedelta
+    from types import SimpleNamespace
+
+    from .models import local_today
+    today = local_today()
+    start = today - timedelta(days=today.weekday() + 7)   # Monday of last week
+    return SimpleNamespace(is_void=False, vendor_name="Example Travels", vehicle_number="WB00AB1234",
+                           invoice_no=f"INV-{today:%Y%m}-0000", gross=25000.0, amount=24750.0, tds_amount=250.0,
+                           tds_rate=1.0, fine_amount=0.0, paid_on=today, period_start=start,
+                           period_end=start + timedelta(days=6), payment_mode_label="NEFT", reference="UTR0000000000")
+
+
+def sample_url() -> str | None:
+    return _url(["t"])
+
+
 def fine_url(fine, waiting: int, waiting_total: float, sent_on: date) -> str | None:
     return _url(["f", fine.id, int(waiting), round(float(waiting_total), 2), sent_on.isoformat()])
 
@@ -517,6 +535,8 @@ def init_app(app) -> None:
         if data[0] == "p":
             payment = db.session.get(Payment, data[1]) or abort(404)
             png = payment_banner(payment)
+        elif data[0] == "t":   # the test email, before any payment exists
+            png = payment_banner(sample_payment())
         elif data[0] == "f" and len(data) == 5:
             fine = db.session.get(Fine, data[1]) or abort(404)
             vehicle = Vehicle.query.filter_by(number=fine.vehicle_number).first()

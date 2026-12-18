@@ -80,6 +80,28 @@ def billing_message(payment: Payment, sender: str, cc: str | None) -> EmailMessa
     return msg
 
 
+def test_message(sender: str, to_name: str | None, to_email: str) -> EmailMessage:
+    """The test email (Payment rules > Email): from the vendor-email sender to the signed-in user,
+    with the banner vendors see: the latest payment's, or example details before the first one."""
+    from . import banner
+    latest = (Payment.query.filter(Payment.voided_at.is_(None))
+              .order_by(Payment.paid_on.desc(), Payment.id.desc()).first())
+    ctx = {**_context(), "sender": sender, "latest": latest,
+           "banner_url": banner.payment_url(latest) if latest else banner.sample_url(),
+           "banner_alt": (f"Banner of payment {latest.invoice_no} to {latest.vendor_name or latest.vehicle_number}"
+                          if latest else "Banner with example payment details")}
+    msg = EmailMessage()
+    msg["Subject"] = f"Test email: {ctx['company']} invoices and fine notices"
+    msg["From"] = sender
+    msg["To"] = formataddr((to_name or "", to_email))
+    if ctx["billing_email"]:
+        msg["Reply-To"] = ctx["billing_email"]
+    msg["Message-ID"] = make_msgid(domain="shuttle.local")
+    msg.set_content(render_template("emails/test.txt", **ctx))
+    msg.add_alternative(render_template("emails/test.html", **ctx), subtype="html")
+    return msg
+
+
 def fine_subject(fine: Fine) -> str:
     from . import format_inr
     return f"Fine \u20b9{format_inr(fine.amount, 2)} imposed on {fine.vehicle_number} - {fine.reason}"

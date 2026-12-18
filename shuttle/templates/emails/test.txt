@@ -1,0 +1,15 @@
+This is a test from {{ company }} accounts.
+
+Invoices and fine notices to vendors are sent from {{ sender }}.
+If this arrived, vendors will get their emails from that address.
+{% if billing_email %}Their replies go to {{ billing_email }}.
+{% endif %}
+The HTML version of this email starts with the banner every billing email starts with{% if latest %}: your latest payment, {{ latest.invoice_no }}{% else %}, with example details{% endif %}.
+
+Regards,
+{{ company }} accounts
+{% if socials %}
+Follow us:
+{% for kind, label, url in socials %}  {{ label }}: {{ url }}
+{% endfor %}{% endif %}{% if website %}Website: {{ website_url }}
+{% endif %}

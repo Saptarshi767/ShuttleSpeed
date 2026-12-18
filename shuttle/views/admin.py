@@ -174,10 +174,8 @@ def settings():
 @admin_required
 def mail_test():
     """Send a short email from the vendor-email sender to the signed-in user, to check that the
-    mail service accepts that sender before any invoice depends on it."""
-    from email.message import EmailMessage
-    from email.utils import formataddr, make_msgid
-
+    mail service accepts that sender before any invoice depends on it. It starts with the banner
+    vendors see (emails.test_message)."""
     from .. import emails, mailer
     back = redirect(url_for("admin.settings") + "#mail")
     from .. import approvals
@@ -190,19 +188,8 @@ def mail_test():
     if not current_user.email:
         flash("Your account has no email address to send the test to.", "error")
         return back
-    s = get_settings()
-    company = s.get("company_name") or "ShuttleSpeed"
     sender = emails.vendor_sender(cfg)
-    msg = EmailMessage()
-    msg["Subject"] = f"Test email: {company} invoices and fine notices"
-    msg["From"] = sender
-    msg["To"] = formataddr((current_user.name or "", current_user.email))
-    if s.get("billing_email"):
-        msg["Reply-To"] = s["billing_email"]
-    msg["Message-ID"] = make_msgid(domain="shuttle.local")
-    msg.set_content(f"This is a test from {company} accounts.\n\nInvoices and fine notices to vendors are sent from "
-                    f"{sender}.\nIf this arrived, vendors will get their emails from that address."
-                    + (f"\nTheir replies go to {s['billing_email']}." if s.get("billing_email") else "") + "\n")
+    msg = emails.test_message(sender, current_user.name, current_user.email)
     try:
         mailer.send(msg, cfg)
     except mailer.MailError as exc:
